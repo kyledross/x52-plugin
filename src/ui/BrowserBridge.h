@@ -19,6 +19,7 @@
 #include "aircraft/AircraftConfig.h"
 #include "aircraft/ConfigRepository.h"
 #include "catalog/SimulatorCatalog.h"
+#include "engine/LedController.h"
 #include "engine/MappingEngine.h"
 #include "engine/MfdPresenter.h"
 #include "hardware/IX52Device.h"
@@ -39,6 +40,7 @@ public:
                   aircraft::ConfigRepository& repository,
                   engine::MappingEngine& engine,
                   engine::MfdPresenter& presenter,
+                  engine::LedController& ledController,
                   catalog::SimulatorCatalog& catalog,
                   xp::IXPlaneApi& xplane,
                   aircraft::GlobalSettings& globalSettings);
@@ -46,6 +48,8 @@ public:
     std::string HandleGetInitialState() const;
     std::string HandleSearchCommands(std::string_view jsonStr) const;
     std::string HandleSearchDataRefs(std::string_view jsonStr) const;
+    std::string HandleReadDataRefs(std::string_view jsonStr) const;
+    std::string HandleIdentifyLed(std::string_view jsonStr);
     std::string HandlePreviewHardware(std::string_view jsonStr);
     std::string HandleCopyFromAircraft(std::string_view jsonStr) const;
     std::string HandleSaveConfig(std::string_view jsonStr);
@@ -65,6 +69,7 @@ private:
     aircraft::ConfigRepository& m_repository;
     engine::MappingEngine& m_engine;
     engine::MfdPresenter& m_presenter;
+    engine::LedController& m_ledController;
     catalog::SimulatorCatalog& m_catalog;
     xp::IXPlaneApi& m_xplane;
     aircraft::GlobalSettings& m_globalSettings;

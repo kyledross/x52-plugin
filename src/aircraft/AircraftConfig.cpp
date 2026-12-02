@@ -111,6 +111,89 @@ ButtonMapping ButtonMapping::FromJson(const nlohmann::json& j) {
     return m;
 }
 
+std::string_view LedCompareOpName(LedCompareOp op) {
+    switch (op) {
+    case LedCompareOp::Eq: return "==";
+    case LedCompareOp::Ne: return "!=";
+    case LedCompareOp::Gt: return ">";
+    case LedCompareOp::Ge: return ">=";
+    case LedCompareOp::Lt: return "<";
+    case LedCompareOp::Le: return "<=";
+    }
+    return "==";
+}
+
+bool ParseLedCompareOp(std::string_view name, LedCompareOp& outOp) {
+    if (name == "==" || name == "=") {
+        outOp = LedCompareOp::Eq;
+        return true;
+    }
+    if (name == "!=") {
+        outOp = LedCompareOp::Ne;
+        return true;
+    }
+    if (name == ">") {
+        outOp = LedCompareOp::Gt;
+        return true;
+    }
+    if (name == ">=") {
+        outOp = LedCompareOp::Ge;
+        return true;
+    }
+    if (name == "<") {
+        outOp = LedCompareOp::Lt;
+        return true;
+    }
+    if (name == "<=") {
+        outOp = LedCompareOp::Le;
+        return true;
+    }
+    return false;
+}
+
+nlohmann::json LedRule::ToJson(X52LedId ledId) const {
+    return nlohmann::json{
+        {"dataref", dataref},
+        {"op", LedCompareOpName(op)},
+        {"value", value},
+        {"color", LedColorName(SanitizeLedColor(ledId, color))},
+        {"mode", mode.has_value() ? nlohmann::json(*mode) : nlohmann::json(nullptr)},
+        {"blink", blink},
+    };
+}
+
+LedRule LedRule::FromJson(const nlohmann::json& j, X52LedId ledId) {
+    LedRule r;
+    r.dataref = j.value("dataref", std::string{});
+
+    if (j.contains("op") && j["op"].is_string()) {
+        LedCompareOp parsedOp = LedCompareOp::Eq;
+        if (ParseLedCompareOp(j["op"].get<std::string>(), parsedOp)) {
+            r.op = parsedOp;
+        }
+    }
+
+    if (j.contains("value") && j["value"].is_number()) {
+        r.value = j["value"].get<double>();
+    }
+
+    X52LedColor parsedColor = X52LedColor::Green;
+    if (j.contains("color") && j["color"].is_string()) {
+        ParseLedColorName(j["color"].get<std::string>(), parsedColor);
+    }
+    r.color = SanitizeLedColor(ledId, parsedColor);
+
+    if (j.contains("mode") && j["mode"].is_number_integer()) {
+        const int m = j["mode"].get<int>();
+        if (m >= 1 && m <= 3) {
+            r.mode = m;
+        }
+    }
+
+    r.blink = j.value("blink", false);
+    return r;
+}
+
 std::array<X52LedColor, kLedCount> AircraftConfig::DefaultLedColors() {
     return {
         X52LedColor::On,    // Fire
@@ -138,9 +221,18 @@ const ButtonMapping* AircraftConfig::FindMapping(int button, int mode, bool shif
 
 nlohmann::json AircraftConfig::ToJson() const {
     nlohmann::json ledStates = nlohmann::json::object();
+    nlohmann::json rulesObj = nlohmann::json::object();
     for (std::size_t i = 0; i < kLedCount; ++i) {
         const auto ledId = static_cast<X52LedId>(i);
-        ledStates[std::string(LedKeyName(ledId))] = LedColorName(SanitizeLedColor(ledId, leds[i]));
+        const std::string key(LedKeyName(ledId));
+        ledStates[key] = LedColorName(SanitizeLedColor(ledId, leds[i]));
+        if (!ledRules[i].empty()) {
+            nlohmann::json arr = nlohmann::json::array();
+            for (const auto& rule : ledRules[i]) {
+                arr.push_back(rule.ToJson(ledId));
+            }
+            rulesObj[key] = std::move(arr);
+        }
     }
 
     nlohmann::json mappingList = nlohmann::json::array();
@@ -148,12 +240,20 @@ nlohmann::json AircraftConfig::ToJson() const {
         mappingList.push_back(m.ToJson());
     }
 
+    nlohmann::json ledsJson = {
+        {"brightness", ledBrightness},
+        {"states", ledStates},
+    };
+    if (!rulesObj.empty()) {
+        ledsJson["rules"] = std::move(rulesObj);
+    }
+
     return nlohmann::json{
         {"schema_version", schemaVersion},
         {"aircraft_relative_path", aircraftRelativePath},
         {"aircraft_name", aircraftName},
         {"mfd", {{"brightness", mfdBrightness}}},
-        {"leds", {{"brightness", ledBrightness}, {"states", ledStates}}},
+        {"leds", std::move(ledsJson)},
         {"mappings", mappingList},
     };
 }
@@ -182,6 +282,20 @@ AircraftConfig AircraftConfig::FromJson(const nlohmann::json& j) {
                     X52LedColor color = cfg.leds[i];
                     if (ParseLedColorName(ledsObj["states"][key].get<std::string>(), color)) {
                         cfg.leds[i] = SanitizeLedColor(ledId, color);
+                    }
+                }
+            }
+        }
+
+        if (ledsObj.contains("rules") && ledsObj["rules"].is_object()) {
+            for (std::size_t i = 0; i < kLedCount; ++i) {
+                const auto ledId = static_cast<X52LedId>(i);
+                const std::string key(LedKeyName(ledId));
+                if (ledsObj["rules"].contains(key) && ledsObj["rules"][key].is_array()) {
+                    for (const auto& item : ledsObj["rules"][key]) {
+                        if (item.is_object()) {
+                            cfg.ledRules[i].push_back(LedRule::FromJson(item, ledId));
+                        }
                     }
                 }
             }

@@ -64,6 +64,36 @@ struct ButtonMapping {
 };
 
 /**
+ * @brief Comparison operators for dataref-driven LED rules.
+ */
+enum class LedCompareOp : uint8_t {
+    Eq = 0,
+    Ne,
+    Gt,
+    Ge,
+    Lt,
+    Le
+};
+
+std::string_view LedCompareOpName(LedCompareOp op);
+bool ParseLedCompareOp(std::string_view name, LedCompareOp& outOp);
+
+/**
+ * @brief Single ordered dataref condition controlling an LED's color/blink state.
+ */
+struct LedRule {
+    std::string dataref;
+    LedCompareOp op = LedCompareOp::Eq;
+    double value = 1.0;
+    X52LedColor color = X52LedColor::Green;
+    std::optional<int> mode;
+    bool blink = false;
+
+    nlohmann::json ToJson(X52LedId ledId) const;
+    static LedRule FromJson(const nlohmann::json& j, X52LedId ledId);
+};
+
+/**
  * @brief Per-aircraft configuration stored in mappings/<id>.json.
  */
 struct AircraftConfig {
@@ -73,6 +103,7 @@ struct AircraftConfig {
     uint8_t mfdBrightness = 100;
     uint8_t ledBrightness = 100;
     std::array<X52LedColor, kLedCount> leds = DefaultLedColors();
+    std::array<std::vector<LedRule>, kLedCount> ledRules{};
     std::vector<ButtonMapping> mappings;
 
     static std::array<X52LedColor, kLedCount> DefaultLedColors();

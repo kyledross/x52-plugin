@@ -86,9 +86,11 @@ TEST_F(BrowserBridgeTest, HandlesPreviewSaveDiscardAndCopyFrom) {
     engine.SetGlobalSettings(globalSettings);
 
     engine::MfdPresenter presenter(dev);
+    engine::LedController ledController(dev, xp);
+    ledController.SetConfig(activeCfg);
     catalog::SimulatorCatalog catalog;
 
-    BrowserBridge bridge(dev, repo, engine, presenter, catalog, xp, globalSettings);
+    BrowserBridge bridge(dev, repo, engine, presenter, ledController, catalog, xp, globalSettings);
 
     const auto initJson = nlohmann::json::parse(bridge.HandleGetInitialState());
     EXPECT_TRUE(initJson["connected"].get<bool>());
@@ -145,6 +147,132 @@ TEST_F(BrowserBridgeTest, HandlesPreviewSaveDiscardAndCopyFrom) {
     const auto reloaded = repo.LoadOrCreateAircraft("Aircraft/Active.acf", "Active Plane");
     ASSERT_EQ(reloaded.mappings.size(), 1u);
     EXPECT_EQ(reloaded.mappings[0].type, aircraft::MappingBehavior::AdjustDataRefWrap);
+}
+
+TEST_F(BrowserBridgeTest, ReadsLiveDataRefsAndSavesLedRules) {
+    NiceMock<x52::testing::MockX52Device> dev;
+    NiceMock<x52::testing::MockXPlaneApi> xp;
+
+    ON_CALL(dev, IsConnected()).WillByDefault(Return(true));
+    ON_CALL(dev, CurrentMode()).WillByDefault(Return(1));
+
+    int intDr = 0;
+    int arrDr = 0;
+    ON_CALL(xp, FindDataRef("sim/cockpit2/autopilot/servos_on")).WillByDefault(Return(&intDr));
+    ON_CALL(xp, GetDataRefTypes(&intDr)).WillByDefault(Return(static_cast<int>(xp::DataRefType::Int)));
+    ON_CALL(xp, GetDatai(&intDr)).WillByDefault(Return(1));
+
+    ON_CALL(xp, FindDataRef("sim/flightmodel2/gear/deploy_ratio")).WillByDefault(Return(&arrDr));
+    ON_CALL(xp, GetDataRefTypes(&arrDr)).WillByDefault(Return(static_cast<int>(xp::DataRefType::FloatArray)));
+    ON_CALL(xp, GetDatafArray(&arrDr, 0)).WillByDefault(Return(0.75f));
+
+    aircraft::ConfigRepository repo(m_tempDir);
+    aircraft::GlobalSettings globalSettings = repo.LoadGlobalSettings();
+    auto activeCfg = repo.LoadOrCreateAircraft("Aircraft/Active.acf", "Active Plane");
+
+    engine::MappingEngine engine(xp);
+    engine.SetAircraftConfig(activeCfg);
+    engine.SetGlobalSettings(globalSettings);
+    engine::MfdPresenter presenter(dev);
+    engine::LedController ledController(dev, xp);
+    ledController.SetConfig(activeCfg);
+    catalog::SimulatorCatalog catalog;
+
+    BrowserBridge bridge(dev, repo, engine, presenter, ledController, catalog, xp, globalSettings);
+
+    const auto readRes = nlohmann::json::parse(bridge.HandleReadDataRefs(R"({
+        "datarefs": [
+            "sim/cockpit2/autopilot/servos_on",
+            "sim/flightmodel2/gear/deploy_ratio[0]",
+            "sim/nonexistent/dataref"
+        ]
+    })"));
+    ASSERT_TRUE(readRes.contains("values"));
+    EXPECT_TRUE(readRes["values"]["sim/cockpit2/autopilot/servos_on"]["found"].get<bool>());
+    EXPECT_TRUE(readRes["values"]["sim/cockpit2/autopilot/servos_on"]["isInteger"].get<bool>());
+    EXPECT_DOUBLE_EQ(readRes["values"]["sim/cockpit2/autopilot/servos_on"]["value"].get<double>(), 1.0);
+
+    EXPECT_TRUE(readRes["values"]["sim/flightmodel2/gear/deploy_ratio[0]"]["found"].get<bool>());
+    EXPECT_FALSE(readRes["values"]["sim/flightmodel2/gear/deploy_ratio[0]"]["isInteger"].get<bool>());
+    EXPECT_NEAR(readRes["values"]["sim/flightmodel2/gear/deploy_ratio[0]"]["value"].get<double>(), 0.75, 1e-5);
+
+    EXPECT_FALSE(readRes["values"]["sim/nonexistent/dataref"]["found"].get<bool>());
+
+    nlohmann::json cfgJson = activeCfg.ToJson();
+    cfgJson["leds"]["states"]["fire_a"] = "red";
+    cfgJson["leds"]["rules"]["fire_a"] = nlohmann::json::array({
+        {
+            {"dataref", "sim/cockpit2/autopilot/servos_on"},
+            {"op", ">="},
+            {"value", 1},
+            {"color", "green"},
+            {"mode", nullptr},
+            {"blink", false},
+        },
+    });
+
+    EXPECT_CALL(dev, SetLedColor(_, _)).Times(AnyNumber());
+    EXPECT_CALL(dev, SetLedColor(X52LedId::FireA, X52LedColor::Green)).Times(1);
+    const auto saveRes = nlohmann::json::parse(bridge.HandleSaveConfig(
+        nlohmann::json{{"aircraftConfig", cfgJson}}.dump()));
+    EXPECT_TRUE(saveRes["ok"].get<bool>());
+    ASSERT_EQ(engine.ActiveAircraftConfig().ledRules[static_cast<std::size_t>(X52LedId::FireA)].size(), 1u);
+}
+
+TEST_F(BrowserBridgeTest, IdentifiesLedThroughPreviewAndClearsOnDiscard) {
+    NiceMock<x52::testing::MockX52Device> dev;
+    NiceMock<x52::testing::MockXPlaneApi> xp;
+
+    ON_CALL(dev, IsConnected()).WillByDefault(Return(true));
+    ON_CALL(dev, CurrentMode()).WillByDefault(Return(1));
+
+    aircraft::ConfigRepository repo(m_tempDir);
+    aircraft::GlobalSettings globalSettings = repo.LoadGlobalSettings();
+    auto activeCfg = repo.LoadOrCreateAircraft("Aircraft/Active.acf", "Active Plane");
+    activeCfg.ledBrightness = 80;
+    activeCfg.leds[static_cast<std::size_t>(X52LedId::FireD)] = X52LedColor::Green;
+
+    engine::MappingEngine engine(xp);
+    engine.SetAircraftConfig(activeCfg);
+    engine.SetGlobalSettings(globalSettings);
+    engine::MfdPresenter presenter(dev);
+    engine::LedController ledController(dev, xp);
+    ledController.SetConfig(activeCfg);
+    catalog::SimulatorCatalog catalog;
+
+    BrowserBridge bridge(dev, repo, engine, presenter, ledController, catalog, xp, globalSettings);
+
+    EXPECT_CALL(dev, SetLedColor(X52LedId::FireD, X52LedColor::Amber)).Times(1);
+    const auto idRes = nlohmann::json::parse(bridge.HandleIdentifyLed(R"({
+        "led": "fire_d",
+        "color": "amber",
+        "ledBrightness": 80
+    })"));
+    EXPECT_TRUE(idRes["ok"].get<bool>());
+    ASSERT_TRUE(ledController.IdentifiedLed().has_value());
+    EXPECT_EQ(*ledController.IdentifiedLed(), X52LedId::FireD);
+    ::testing::Mock::VerifyAndClearExpectations(&dev);
+
+    // Previewing a new color keeps identify active with the updated color
+    EXPECT_CALL(dev, SetMfdBrightness(_)).Times(AnyNumber());
+    EXPECT_CALL(dev, SetLedBrightness(_)).Times(AnyNumber());
+    EXPECT_CALL(dev, SetLedColor(_, _)).Times(AnyNumber());
+    EXPECT_CALL(dev, SetLedColor(X52LedId::FireD, X52LedColor::Red)).Times(AtLeast(1));
+    bridge.HandlePreviewHardware(R"({
+        "ledBrightness": 60,
+        "leds": { "fire_d": "red" }
+    })");
+    ASSERT_TRUE(ledController.IdentifiedLed().has_value());
+    EXPECT_EQ(*ledController.IdentifiedLed(), X52LedId::FireD);
+    ::testing::Mock::VerifyAndClearExpectations(&dev);
+
+    // Discard clears identify and restores saved state
+    EXPECT_CALL(dev, SetMfdBrightness(_)).Times(AnyNumber());
+    EXPECT_CALL(dev, SetLedBrightness(80)).Times(AtLeast(1));
+    EXPECT_CALL(dev, SetLedColor(_, _)).Times(AnyNumber());
+    EXPECT_CALL(dev, SetLedColor(X52LedId::FireD, X52LedColor::Green)).Times(AtLeast(1));
+    bridge.HandleDiscardConfig();
+    EXPECT_FALSE(ledController.IdentifiedLed().has_value());
 }
 
 } // namespace

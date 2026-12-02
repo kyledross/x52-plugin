@@ -72,6 +72,10 @@
         Simulator actions are suppressed while X-52 Config is open. Press any controller button to select or create its row.
       </div>
 
+      <div class="info-banner">
+        <strong>Tip:</strong> For any button mapped here, set that button to <strong>Do Nothing</strong> in X-Plane's Joystick settings to avoid double-triggering actions.
+      </div>
+
       <div class="table-wrap">
         <table class="mapping-table">
           <thead>
@@ -173,7 +177,7 @@
           <input id="led-brightness" type="range" min="0" max="128" value="100">
           <span id="led-brightness-val" class="mono-val">100</span>
         </div>
-        <p class="hint">LED brightness and colors preview live and save per aircraft.</p>
+        <p class="hint">Each LED has a default color and optional dataref-driven rules evaluated top-to-bottom (first match wins). Static changes preview live; all settings save per aircraft.</p>
       </div>
 
       <div id="led-grid" class="led-grid"></div>

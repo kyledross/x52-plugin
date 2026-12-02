@@ -56,6 +56,8 @@
     { value: "adjust_dataref_with_wrap", label: "adjust_dataref_with_wrap" },
   ];
 
+  const RULE_OPS = ["==", "!=", ">", ">=", "<", "<="];
+
   let buttonsMeta = FALLBACK_BUTTONS;
   let ledsMeta = FALLBACK_LEDS;
   let savedAircraft = [];
@@ -64,7 +66,7 @@
     aircraft_relative_path: "",
     aircraft_name: "",
     mfd: { brightness: 100 },
-    leds: { brightness: 100, states: {} },
+    leds: { brightness: 100, states: {}, rules: {} },
     mappings: [],
   };
   let draftGlobal = {
@@ -82,6 +84,13 @@
   };
   let isDirty = false;
   let highlightedIndex = -1;
+  let currentMode = 1;
+  let activeTab = "buttons";
+  const expandedLeds = new Set();
+  let activeIdentifyLed = null;
+  let liveValues = {};
+  let livePollTimer = null;
+  let livePollInFlight = false;
   let previewTimer = null;
   let acTimer = null;
   let acActiveInput = null;
@@ -132,7 +141,11 @@
       connBadge.className = "badge " + (status.connected ? "connected" : "disconnected");
     }
     if (modeBadge && typeof status.mode === "number") {
+      currentMode = status.mode;
       modeBadge.textContent = "Mode " + status.mode;
+      if (activeTab === "leds") {
+        refreshLiveLedIndicators();
+      }
     }
     if (shiftBadge) {
       shiftBadge.textContent = status.shifted ? "Shift: On" : "Shift: Off";
@@ -203,19 +216,217 @@
     document.getElementById("clock3-24h").checked = clk.clock3_24h !== false;
   }
 
+  function ensureLedsObject() {
+    if (!draftConfig.leds) {
+      draftConfig.leds = { brightness: 100, states: {}, rules: {} };
+    }
+    if (!draftConfig.leds.states) draftConfig.leds.states = {};
+    if (!draftConfig.leds.rules) draftConfig.leds.rules = {};
+    return draftConfig.leds;
+  }
+
+  function ledColorOptions(singleColor) {
+    return singleColor
+      ? [["off", "Off"], ["on", "On"]]
+      : [["off", "Off"], ["red", "Red"], ["amber", "Amber"], ["green", "Green"]];
+  }
+
+  function formatLiveValue(rawPath) {
+    const key = (rawPath || "").trim();
+    if (!key) {
+      return { text: "—", cls: "live-val" };
+    }
+    const entry = liveValues[key];
+    if (!entry) {
+      return { text: "—", cls: "live-val" };
+    }
+    if (!entry.found) {
+      return { text: "Not found", cls: "live-val missing" };
+    }
+    if (entry.unsupported) {
+      return { text: "Non-numeric", cls: "live-val missing" };
+    }
+    const num = Number(entry.value);
+    if (!Number.isFinite(num)) {
+      return { text: "—", cls: "live-val" };
+    }
+    const formatted = entry.isInteger ? String(Math.round(num)) : String(Number(num.toFixed(4)));
+    return { text: formatted, cls: "live-val found" };
+  }
+
+  function ruleMatchesValue(rule, actual) {
+    const target = Number(rule.value);
+    if (!Number.isFinite(target)) return false;
+    const eps = 1e-5;
+    switch (rule.op) {
+      case "==": return Math.abs(actual - target) <= eps;
+      case "!=": return Math.abs(actual - target) > eps;
+      case ">":  return actual > target + eps;
+      case ">=": return actual >= target - eps;
+      case "<":  return actual < target - eps;
+      case "<=": return actual <= target + eps;
+      default:   return false;
+    }
+  }
+
+  function refreshLiveLedIndicators() {
+    const ledsObj = ensureLedsObject();
+    const states = ledsObj.states;
+    const rulesMap = ledsObj.rules;
+
+    document.querySelectorAll(".live-val[data-dataref]").forEach((el) => {
+      const path = el.getAttribute("data-dataref") || "";
+      const info = formatLiveValue(path);
+      el.textContent = info.text;
+      el.className = info.cls;
+      el.title = info.text;
+    });
+
+    ledsMeta.forEach((led) => {
+      const defaultColor = states[led.key] || (led.singleColor ? "on" : "green");
+      const rules = Array.isArray(rulesMap[led.key]) ? rulesMap[led.key] : [];
+      let effectiveColor = defaultColor;
+      let effectiveBlink = false;
+      let matchedIdx = -1;
+
+      for (let i = 0; i < rules.length; i++) {
+        const rule = rules[i];
+        if (rule.mode !== null && rule.mode !== undefined && Number(rule.mode) !== currentMode) {
+          continue;
+        }
+        const path = (rule.dataref || "").trim();
+        if (!path) continue;
+        const entry = liveValues[path];
+        if (!entry || !entry.found || entry.unsupported || typeof entry.value !== "number") {
+          continue;
+        }
+        if (ruleMatchesValue(rule, entry.value)) {
+          effectiveColor = rule.color || (led.singleColor ? "on" : "green");
+          effectiveBlink = Boolean(rule.blink) && effectiveColor !== "off";
+          matchedIdx = i;
+          break;
+        }
+      }
+
+      const dot = document.querySelector('.led-dot[data-led="' + led.key + '"]');
+      if (dot) {
+        dot.className = "led-dot " + effectiveColor + (effectiveBlink ? " blinking" : "");
+      }
+
+      document.querySelectorAll('.rule-row[data-led="' + led.key + '"]').forEach((tr) => {
+        const idx = Number(tr.getAttribute("data-rule-idx"));
+        tr.classList.toggle("matched", idx === matchedIdx);
+      });
+    });
+  }
+
+  async function pollLiveDataRefs() {
+    if (activeTab !== "leds" || !hasBridge() || typeof window.xplane.readDataRefs !== "function") {
+      return;
+    }
+    if (livePollInFlight) {
+      return;
+    }
+
+    const rulesMap = ensureLedsObject().rules;
+    const unique = [];
+    const seen = new Set();
+    ledsMeta.forEach((led) => {
+      const list = Array.isArray(rulesMap[led.key]) ? rulesMap[led.key] : [];
+      list.forEach((r) => {
+        const dr = (r.dataref || "").trim();
+        if (dr && !seen.has(dr)) {
+          seen.add(dr);
+          unique.push(dr);
+        }
+      });
+    });
+
+    if (unique.length === 0) {
+      liveValues = {};
+      refreshLiveLedIndicators();
+      return;
+    }
+
+    livePollInFlight = true;
+    try {
+      const res = await window.xplane.readDataRefs({ datarefs: unique });
+      if (res && res.values && typeof res.values === "object") {
+        liveValues = res.values;
+        refreshLiveLedIndicators();
+      }
+    } catch (_) {
+    } finally {
+      livePollInFlight = false;
+    }
+  }
+
+  function updateLivePollSchedule() {
+    if (activeTab === "leds" && hasBridge() && typeof window.xplane.readDataRefs === "function") {
+      pollLiveDataRefs();
+      if (!livePollTimer) {
+        livePollTimer = setInterval(pollLiveDataRefs, 500);
+      }
+    } else if (livePollTimer) {
+      clearInterval(livePollTimer);
+      livePollTimer = null;
+    }
+  }
+
+  function setActiveIdentifyLed(ledKey, forceResync) {
+    const next = (activeTab === "leds" && ledKey) ? ledKey : null;
+    document.querySelectorAll(".led-card[data-led]").forEach((cardEl) => {
+      cardEl.classList.toggle("identifying", cardEl.getAttribute("data-led") === next);
+    });
+
+    if (!forceResync && next === activeIdentifyLed) {
+      return;
+    }
+    activeIdentifyLed = next;
+
+    if (!hasBridge() || typeof window.xplane.identifyLed !== "function") {
+      return;
+    }
+    if (!next) {
+      window.xplane.identifyLed({ led: null }).catch(() => {});
+      return;
+    }
+
+    const ledsObj = ensureLedsObject();
+    const meta = ledsMeta.find((l) => l.key === next);
+    const fallbackColor = (meta && meta.singleColor) ? "on" : "green";
+    const color = ledsObj.states[next] || fallbackColor;
+    const ledBrightness = typeof ledsObj.brightness === "number" ? ledsObj.brightness : 100;
+    window.xplane.identifyLed({
+      led: next,
+      color,
+      ledBrightness,
+    }).catch(() => {});
+  }
+
   function renderLeds() {
-    const ledBri = (draftConfig.leds && typeof draftConfig.leds.brightness === "number")
-      ? draftConfig.leds.brightness : 100;
+    const ledsObj = ensureLedsObject();
+    const ledBri = typeof ledsObj.brightness === "number" ? ledsObj.brightness : 100;
     document.getElementById("led-brightness").value = String(ledBri);
     document.getElementById("led-brightness-val").textContent = String(ledBri);
 
-    const states = (draftConfig.leds && draftConfig.leds.states) || {};
+    const states = ledsObj.states;
+    const rulesMap = ledsObj.rules;
     const grid = document.getElementById("led-grid");
     grid.innerHTML = "";
 
     ledsMeta.forEach((led) => {
+      const rules = Array.isArray(rulesMap[led.key]) ? rulesMap[led.key] : [];
+      const isExpanded = expandedLeds.has(led.key);
+
       const card = document.createElement("div");
-      card.className = "led-card";
+      card.className = "led-card" +
+        (isExpanded ? " expanded" : "") +
+        (led.key === activeIdentifyLed ? " identifying" : "");
+      card.setAttribute("data-led", led.key);
+
+      const header = document.createElement("div");
+      header.className = "led-card-header";
 
       const left = document.createElement("div");
       left.className = "led-label-group";
@@ -223,17 +434,19 @@
       const currentVal = states[led.key] || (led.singleColor ? "on" : "green");
       const dot = document.createElement("span");
       dot.className = "led-dot " + currentVal;
+      dot.setAttribute("data-led", led.key);
 
       const label = document.createElement("span");
       label.textContent = led.label;
       left.appendChild(dot);
       left.appendChild(label);
 
-      const sel = document.createElement("select");
-      const options = led.singleColor
-        ? [["off", "Off"], ["on", "On"]]
-        : [["off", "Off"], ["red", "Red"], ["amber", "Amber"], ["green", "Green"]];
+      const controls = document.createElement("div");
+      controls.className = "led-controls";
 
+      const sel = document.createElement("select");
+      sel.title = "Default color when no rule matches";
+      const options = ledColorOptions(led.singleColor);
       options.forEach(([val, text]) => {
         const opt = document.createElement("option");
         opt.value = val;
@@ -243,18 +456,318 @@
       sel.value = currentVal;
 
       sel.addEventListener("change", () => {
-        if (!draftConfig.leds) draftConfig.leds = { brightness: 100, states: {} };
-        if (!draftConfig.leds.states) draftConfig.leds.states = {};
-        draftConfig.leds.states[led.key] = sel.value;
-        dot.className = "led-dot " + sel.value;
+        ensureLedsObject().states[led.key] = sel.value;
         markDirty(true);
         scheduleHardwarePreview();
+        refreshLiveLedIndicators();
+        setActiveIdentifyLed(led.key, true);
       });
 
-      card.appendChild(left);
-      card.appendChild(sel);
+      const rulesBtn = document.createElement("button");
+      rulesBtn.type = "button";
+      rulesBtn.className = "btn secondary btn-rules-toggle" + (rules.length > 0 ? " has-rules" : "");
+      if (isExpanded) {
+        rulesBtn.textContent = rules.length > 0 ? ("Hide (" + rules.length + ") ▴") : "Hide ▴";
+      } else {
+        rulesBtn.textContent = rules.length > 0
+          ? (rules.length + (rules.length === 1 ? " Rule ▾" : " Rules ▾"))
+          : "+ Rules";
+      }
+      rulesBtn.addEventListener("click", () => {
+        if (expandedLeds.has(led.key)) {
+          expandedLeds.delete(led.key);
+          if (activeIdentifyLed === led.key) {
+            const remaining = Array.from(expandedLeds);
+            setActiveIdentifyLed(remaining.length > 0 ? remaining[remaining.length - 1] : null);
+          }
+        } else {
+          expandedLeds.add(led.key);
+          if (rules.length === 0) {
+            rulesMap[led.key] = [{
+              dataref: "",
+              op: "==",
+              value: 1,
+              color: led.singleColor ? "on" : "green",
+              mode: null,
+              blink: false,
+            }];
+            markDirty(true);
+          }
+          setActiveIdentifyLed(led.key);
+        }
+        renderLeds();
+        pollLiveDataRefs();
+      });
+
+      card.addEventListener("focusin", () => {
+        setActiveIdentifyLed(led.key);
+      });
+      card.addEventListener("mousedown", (e) => {
+        if (e.target !== rulesBtn) {
+          setActiveIdentifyLed(led.key);
+        }
+      });
+
+      controls.appendChild(sel);
+      controls.appendChild(rulesBtn);
+      header.appendChild(left);
+      header.appendChild(controls);
+      card.appendChild(header);
+
+      if (isExpanded) {
+        const panel = document.createElement("div");
+        panel.className = "led-rules-panel";
+
+        if (rules.length > 0) {
+          const table = document.createElement("table");
+          table.className = "led-rules-table";
+
+          const thead = document.createElement("thead");
+          thead.innerHTML =
+            "<tr>" +
+            "<th class='col-rule-mode'>Mode</th>" +
+            "<th class='col-rule-dr'>DataRef</th>" +
+            "<th class='col-rule-live'>Live Value</th>" +
+            "<th class='col-rule-op'>Op</th>" +
+            "<th class='col-rule-val'>Value</th>" +
+            "<th class='col-rule-color'>Color</th>" +
+            "<th class='col-rule-blink'>Blink</th>" +
+            "<th class='col-rule-actions'></th>" +
+            "</tr>";
+          table.appendChild(thead);
+
+          const tbody = document.createElement("tbody");
+          rules.forEach((rule, idx) => {
+            const tr = document.createElement("tr");
+            tr.className = "rule-row";
+            tr.setAttribute("data-led", led.key);
+            tr.setAttribute("data-rule-idx", String(idx));
+
+            // Mode
+            const tdMode = document.createElement("td");
+            const selMode = document.createElement("select");
+            [["", "Any"], ["1", "Mode 1"], ["2", "Mode 2"], ["3", "Mode 3"]].forEach(([v, txt]) => {
+              const opt = document.createElement("option");
+              opt.value = v;
+              opt.textContent = txt;
+              selMode.appendChild(opt);
+            });
+            selMode.value = (rule.mode === 1 || rule.mode === 2 || rule.mode === 3)
+              ? String(rule.mode) : "";
+            selMode.addEventListener("change", () => {
+              rule.mode = selMode.value === "" ? null : Number(selMode.value);
+              markDirty(true);
+              refreshLiveLedIndicators();
+            });
+            tdMode.appendChild(selMode);
+            tr.appendChild(tdMode);
+
+            // DataRef + Live Value span
+            const tdDr = document.createElement("td");
+            const inpDr = document.createElement("input");
+            inpDr.type = "text";
+            inpDr.placeholder = "sim/dataref/path (or [N])";
+            inpDr.value = rule.dataref || "";
+
+            const tdLive = document.createElement("td");
+            const liveSpan = document.createElement("span");
+            liveSpan.className = "live-val";
+            liveSpan.setAttribute("data-dataref", (rule.dataref || "").trim());
+            tdLive.appendChild(liveSpan);
+
+            inpDr.addEventListener("input", () => {
+              rule.dataref = inpDr.value;
+              liveSpan.setAttribute("data-dataref", inpDr.value.trim());
+              markDirty(true);
+              triggerDataRefAutocomplete(inpDr, false, (picked) => {
+                rule.dataref = picked.path;
+                inpDr.value = picked.path;
+                liveSpan.setAttribute("data-dataref", picked.path.trim());
+                markDirty(true);
+                pollLiveDataRefs();
+              });
+              pollLiveDataRefs();
+            });
+
+            attachAutocompleteHandlers(
+              inpDr,
+              () => triggerDataRefAutocomplete(inpDr, false, (picked) => {
+                rule.dataref = picked.path;
+                inpDr.value = picked.path;
+                liveSpan.setAttribute("data-dataref", picked.path.trim());
+                markDirty(true);
+                pollLiveDataRefs();
+              })
+            );
+
+            tdDr.appendChild(inpDr);
+            tr.appendChild(tdDr);
+            tr.appendChild(tdLive);
+
+            // Op
+            const tdOp = document.createElement("td");
+            const selOp = document.createElement("select");
+            RULE_OPS.forEach((op) => {
+              const opt = document.createElement("option");
+              opt.value = op;
+              opt.textContent = op;
+              selOp.appendChild(opt);
+            });
+            selOp.value = RULE_OPS.includes(rule.op) ? rule.op : "==";
+            selOp.addEventListener("change", () => {
+              rule.op = selOp.value;
+              markDirty(true);
+              refreshLiveLedIndicators();
+            });
+            tdOp.appendChild(selOp);
+            tr.appendChild(tdOp);
+
+            // Value
+            const tdVal = document.createElement("td");
+            const inpVal = document.createElement("input");
+            inpVal.type = "number";
+            inpVal.step = "any";
+            inpVal.value = rule.value !== null && rule.value !== undefined ? String(rule.value) : "1";
+            inpVal.addEventListener("input", () => {
+              const parsed = parseOptionalNumber(inpVal.value);
+              rule.value = parsed !== null ? parsed : 0;
+              markDirty(true);
+              refreshLiveLedIndicators();
+            });
+            tdVal.appendChild(inpVal);
+            tr.appendChild(tdVal);
+
+            // Color
+            const tdColor = document.createElement("td");
+            const selColor = document.createElement("select");
+            options.forEach(([val, text]) => {
+              const opt = document.createElement("option");
+              opt.value = val;
+              opt.textContent = text;
+              selColor.appendChild(opt);
+            });
+            const fallbackRuleColor = led.singleColor ? "on" : "green";
+            selColor.value = options.some(([v]) => v === rule.color) ? rule.color : fallbackRuleColor;
+            selColor.addEventListener("change", () => {
+              rule.color = selColor.value;
+              markDirty(true);
+              refreshLiveLedIndicators();
+            });
+            tdColor.appendChild(selColor);
+            tr.appendChild(tdColor);
+
+            // Blink
+            const tdBlink = document.createElement("td");
+            tdBlink.className = "col-rule-blink";
+            const chkBlink = document.createElement("input");
+            chkBlink.type = "checkbox";
+            chkBlink.checked = Boolean(rule.blink);
+            chkBlink.title = "Blink LED at ~2 Hz when this rule is active";
+            chkBlink.addEventListener("change", () => {
+              rule.blink = chkBlink.checked;
+              markDirty(true);
+              refreshLiveLedIndicators();
+            });
+            tdBlink.appendChild(chkBlink);
+            tr.appendChild(tdBlink);
+
+            // Actions (Up / Down / Delete)
+            const tdAct = document.createElement("td");
+            tdAct.className = "col-rule-actions";
+
+            const btnUp = document.createElement("button");
+            btnUp.type = "button";
+            btnUp.className = "btn icon-sm";
+            btnUp.textContent = "↑";
+            btnUp.title = "Move rule up";
+            btnUp.disabled = idx === 0;
+            btnUp.addEventListener("click", () => {
+              const tmp = rules[idx - 1];
+              rules[idx - 1] = rules[idx];
+              rules[idx] = tmp;
+              markDirty(true);
+              renderLeds();
+            });
+
+            const btnDown = document.createElement("button");
+            btnDown.type = "button";
+            btnDown.className = "btn icon-sm";
+            btnDown.textContent = "↓";
+            btnDown.title = "Move rule down";
+            btnDown.disabled = idx === rules.length - 1;
+            btnDown.addEventListener("click", () => {
+              const tmp = rules[idx + 1];
+              rules[idx + 1] = rules[idx];
+              rules[idx] = tmp;
+              markDirty(true);
+              renderLeds();
+            });
+
+            const btnDel = document.createElement("button");
+            btnDel.type = "button";
+            btnDel.className = "btn danger-icon";
+            btnDel.textContent = "X";
+            btnDel.title = "Delete rule";
+            btnDel.addEventListener("click", () => {
+              rules.splice(idx, 1);
+              if (rules.length === 0) {
+                delete rulesMap[led.key];
+              }
+              markDirty(true);
+              renderLeds();
+            });
+
+            tdAct.appendChild(btnUp);
+            tdAct.appendChild(btnDown);
+            tdAct.appendChild(btnDel);
+            tr.appendChild(tdAct);
+
+            tbody.appendChild(tr);
+          });
+
+          table.appendChild(tbody);
+          panel.appendChild(table);
+        }
+
+        const footerRow = document.createElement("div");
+        footerRow.className = "led-rules-footer";
+
+        const btnAddRule = document.createElement("button");
+        btnAddRule.type = "button";
+        btnAddRule.className = "btn secondary";
+        btnAddRule.textContent = "+ Add Rule";
+        btnAddRule.addEventListener("click", () => {
+          if (!Array.isArray(rulesMap[led.key])) {
+            rulesMap[led.key] = [];
+          }
+          const prev = rulesMap[led.key][rulesMap[led.key].length - 1];
+          rulesMap[led.key].push({
+            dataref: prev ? prev.dataref : "",
+            op: "==",
+            value: 1,
+            color: led.singleColor ? "on" : "green",
+            mode: null,
+            blink: false,
+          });
+          markDirty(true);
+          renderLeds();
+          pollLiveDataRefs();
+        });
+
+        const ruleHint = document.createElement("span");
+        ruleHint.className = "hint";
+        ruleHint.textContent = "First matching rule wins; otherwise uses default color.";
+
+        footerRow.appendChild(btnAddRule);
+        footerRow.appendChild(ruleHint);
+        panel.appendChild(footerRow);
+        card.appendChild(panel);
+      }
+
       grid.appendChild(card);
     });
+
+    refreshLiveLedIndicators();
   }
 
   function scheduleHardwarePreview() {
@@ -368,6 +881,65 @@
       : (rect.bottom + 2);
     popup.style.top = top + "px";
     popup.scrollTop = 0;
+  }
+
+  function attachAutocompleteHandlers(inputEl, onTrigger) {
+    inputEl.addEventListener("focus", () => {
+      const popup = document.getElementById("autocomplete-popup");
+      if (acActiveInput === inputEl && !popup.classList.contains("hidden")) {
+        return;
+      }
+      onTrigger();
+    });
+    inputEl.addEventListener("click", () => {
+      const popup = document.getElementById("autocomplete-popup");
+      if (popup.classList.contains("hidden")) {
+        onTrigger();
+      }
+    });
+    inputEl.addEventListener("keydown", (e) => {
+      const popup = document.getElementById("autocomplete-popup");
+      if (popup.classList.contains("hidden")) {
+        return;
+      }
+      if (e.key === "Escape") {
+        e.preventDefault();
+        hideAutocomplete();
+      } else if (e.key === "ArrowDown") {
+        e.preventDefault();
+        updateAutocompleteHighlight(acActiveIndex + 1);
+      } else if (e.key === "ArrowUp") {
+        e.preventDefault();
+        updateAutocompleteHighlight(acActiveIndex - 1);
+      } else if (e.key === "Enter" && acActiveIndex >= 0 && acItems[acActiveIndex] && acOnPick) {
+        e.preventDefault();
+        acOnPick(acItems[acActiveIndex]);
+        hideAutocomplete();
+      }
+    });
+    inputEl.addEventListener("blur", () => {
+      setTimeout(() => {
+        if (!acPointerInPopup && acActiveInput === inputEl && document.activeElement !== inputEl) {
+          hideAutocomplete();
+        }
+      }, 0);
+    });
+  }
+
+  function triggerDataRefAutocomplete(inputEl, writableOnly, onPick) {
+    if (!hasBridge()) {
+      return;
+    }
+    if (acTimer) clearTimeout(acTimer);
+    acTimer = setTimeout(async () => {
+      const query = inputEl.value.trim();
+      try {
+        const res = await window.xplane.searchDataRefs({ query, limit: 35, writableOnly });
+        if (document.activeElement === inputEl && res && Array.isArray(res.items)) {
+          showAutocomplete(inputEl, res.items, onPick);
+        }
+      } catch (_) {}
+    }, 90);
   }
 
   function triggerAutocompleteSearch(inputEl, row) {
@@ -526,46 +1098,7 @@
         markDirty(true);
         triggerAutocompleteSearch(inpTarget, row);
       });
-      inpTarget.addEventListener("focus", () => {
-        const popup = document.getElementById("autocomplete-popup");
-        if (acActiveInput === inpTarget && !popup.classList.contains("hidden")) {
-          return;
-        }
-        triggerAutocompleteSearch(inpTarget, row);
-      });
-      inpTarget.addEventListener("click", () => {
-        const popup = document.getElementById("autocomplete-popup");
-        if (popup.classList.contains("hidden")) {
-          triggerAutocompleteSearch(inpTarget, row);
-        }
-      });
-      inpTarget.addEventListener("keydown", (e) => {
-        const popup = document.getElementById("autocomplete-popup");
-        if (popup.classList.contains("hidden")) {
-          return;
-        }
-        if (e.key === "Escape") {
-          e.preventDefault();
-          hideAutocomplete();
-        } else if (e.key === "ArrowDown") {
-          e.preventDefault();
-          updateAutocompleteHighlight(acActiveIndex + 1);
-        } else if (e.key === "ArrowUp") {
-          e.preventDefault();
-          updateAutocompleteHighlight(acActiveIndex - 1);
-        } else if (e.key === "Enter" && acActiveIndex >= 0 && acItems[acActiveIndex] && acOnPick) {
-          e.preventDefault();
-          acOnPick(acItems[acActiveIndex]);
-          hideAutocomplete();
-        }
-      });
-      inpTarget.addEventListener("blur", () => {
-        setTimeout(() => {
-          if (!acPointerInPopup && acActiveInput === inpTarget && document.activeElement !== inpTarget) {
-            hideAutocomplete();
-          }
-        }, 0);
-      });
+      attachAutocompleteHandlers(inpTarget, () => triggerAutocompleteSearch(inpTarget, row));
       tdTarget.appendChild(inpTarget);
       tr.appendChild(tdTarget);
 
@@ -704,12 +1237,18 @@
   }
 
   function activateTab(tabName) {
+    activeTab = tabName;
+    hideAutocomplete();
+    if (tabName !== "leds") {
+      setActiveIdentifyLed(null);
+    }
     document.querySelectorAll(".tab").forEach((t) => {
       t.classList.toggle("active", t.getAttribute("data-tab") === tabName);
     });
     document.querySelectorAll(".tab-panel").forEach((p) => {
       p.classList.toggle("active", p.id === "tab-" + tabName);
     });
+    updateLivePollSchedule();
   }
 
   function renderAll(dirtyState) {
@@ -724,6 +1263,9 @@
     renderMfdAndGlobal();
     renderLeds();
     renderMappingsTable();
+    if (activeTab === "leds") {
+      pollLiveDataRefs();
+    }
   }
 
   window.x52OnEvent = function (evt) {
@@ -738,6 +1280,7 @@
       if (evt.aircraftConfig) {
         draftConfig = evt.aircraftConfig;
         highlightedIndex = -1;
+        setActiveIdentifyLed(null);
         renderAll(false);
         setStatusText("Switched aircraft to " + (draftConfig.aircraft_name || "None"));
       }
@@ -810,8 +1353,7 @@
     ledSlider.addEventListener("input", () => {
       const val = Number(ledSlider.value);
       document.getElementById("led-brightness-val").textContent = String(val);
-      if (!draftConfig.leds) draftConfig.leds = { states: {} };
-      draftConfig.leds.brightness = val;
+      ensureLedsObject().brightness = val;
       markDirty(true);
       scheduleHardwarePreview();
     });
@@ -834,6 +1376,12 @@
     bindGlobalChange("clock3-offset", (el) => { draftGlobal.clock.clock3_offset_minutes = Number(el.value); });
     bindGlobalChange("clock3-24h", (el) => { draftGlobal.clock.clock3_24h = el.checked; });
 
+    document.getElementById("tab-leds").addEventListener("mousedown", (e) => {
+      if (!e.target.closest(".led-card") && expandedLeds.size === 0) {
+        setActiveIdentifyLed(null);
+      }
+    });
+
     document.getElementById("btn-save").addEventListener("click", async () => {
       if (!hasBridge()) {
         markDirty(false);
@@ -849,6 +1397,7 @@
           if (res.aircraftConfig) draftConfig = res.aircraftConfig;
           if (res.globalSettings) draftGlobal = res.globalSettings;
           if (res.savedAircraft) savedAircraft = res.savedAircraft;
+          setActiveIdentifyLed(null);
           renderAll(false);
           setStatusText("Configuration saved.");
         } else {
@@ -870,6 +1419,7 @@
           if (res.aircraftConfig) draftConfig = res.aircraftConfig;
           if (res.globalSettings) draftGlobal = res.globalSettings;
           highlightedIndex = -1;
+          setActiveIdentifyLed(null);
           renderAll(false);
           setStatusText("Changes discarded and hardware reverted.");
         }

@@ -199,5 +199,70 @@ TEST_F(ConfigRepositoryTest, RoundTripsAdjustDataRefWithWrap) {
     EXPECT_EQ(found->type, MappingBehavior::AdjustDataRefWrap);
 }
 
+TEST_F(ConfigRepositoryTest, RoundTripsLedRulesAndCopiesThemWithLighting) {
+    ConfigRepository repo(m_tempDir);
+    const std::string srcPath = "Aircraft/LedSrc.acf";
+    const std::string dstPath = "Aircraft/LedDst.acf";
+
+    AircraftConfig cfg = repo.LoadOrCreateAircraft(srcPath, "LED Source");
+    cfg.leds[static_cast<std::size_t>(X52LedId::FireA)] = X52LedColor::Red;
+    cfg.ledRules[static_cast<std::size_t>(X52LedId::FireA)] = {
+        LedRule{
+            .dataref = "sim/cockpit2/autopilot/servos_on",
+            .op = LedCompareOp::Ge,
+            .value = 1.0,
+            .color = X52LedColor::Green,
+            .mode = 1,
+            .blink = false,
+        },
+        LedRule{
+            .dataref = "sim/cockpit2/annunciators/master_warning",
+            .op = LedCompareOp::Ne,
+            .value = 0.0,
+            .color = X52LedColor::Amber,
+            .mode = std::nullopt,
+            .blink = true,
+        },
+    };
+    cfg.ledRules[static_cast<std::size_t>(X52LedId::Fire)] = {
+        LedRule{
+            .dataref = "sim/test/armed",
+            .op = LedCompareOp::Eq,
+            .value = 1.0,
+            .color = X52LedColor::Red, // Single-color LED must sanitize to On
+            .mode = std::nullopt,
+            .blink = false,
+        },
+    };
+    ASSERT_TRUE(repo.SaveAircraft(cfg));
+
+    const AircraftConfig reloaded = repo.LoadOrCreateAircraft(srcPath, "LED Source");
+    ASSERT_EQ(reloaded.ledRules[static_cast<std::size_t>(X52LedId::FireA)].size(), 2u);
+    const auto& r0 = reloaded.ledRules[static_cast<std::size_t>(X52LedId::FireA)][0];
+    EXPECT_EQ(r0.dataref, "sim/cockpit2/autopilot/servos_on");
+    EXPECT_EQ(r0.op, LedCompareOp::Ge);
+    EXPECT_DOUBLE_EQ(r0.value, 1.0);
+    EXPECT_EQ(r0.color, X52LedColor::Green);
+    ASSERT_TRUE(r0.mode.has_value());
+    EXPECT_EQ(*r0.mode, 1);
+    EXPECT_FALSE(r0.blink);
+
+    const auto& r1 = reloaded.ledRules[static_cast<std::size_t>(X52LedId::FireA)][1];
+    EXPECT_EQ(r1.op, LedCompareOp::Ne);
+    EXPECT_EQ(r1.color, X52LedColor::Amber);
+    EXPECT_FALSE(r1.mode.has_value());
+    EXPECT_TRUE(r1.blink);
+
+    ASSERT_EQ(reloaded.ledRules[static_cast<std::size_t>(X52LedId::Fire)].size(), 1u);
+    EXPECT_EQ(reloaded.ledRules[static_cast<std::size_t>(X52LedId::Fire)][0].color, X52LedColor::On);
+
+    AircraftConfig dst = repo.LoadOrCreateAircraft(dstPath, "LED Dest");
+    ASSERT_TRUE(repo.CopyMappingsFrom(srcPath, dst, false));
+    EXPECT_TRUE(dst.ledRules[static_cast<std::size_t>(X52LedId::FireA)].empty());
+
+    ASSERT_TRUE(repo.CopyMappingsFrom(srcPath, dst, true));
+    ASSERT_EQ(dst.ledRules[static_cast<std::size_t>(X52LedId::FireA)].size(), 2u);
+}
+
 } // namespace
 } // namespace x52::aircraft

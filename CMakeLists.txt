@@ -92,6 +92,8 @@ add_library(x52_core STATIC
     src/engine/ClutchController.cpp
     src/engine/ClutchController.h
     src/engine/DataRefUtils.h
+    src/engine/LedController.cpp
+    src/engine/LedController.h
     src/engine/MappingEngine.cpp
     src/engine/MappingEngine.h
     src/engine/MfdPresenter.cpp
@@ -151,6 +153,7 @@ set_target_properties(x52plugin PROPERTIES
 add_executable(x52plugin_tests
     tests/X52Protocol_test.cpp
     tests/ConfigRepository_test.cpp
+    tests/LedController_test.cpp
     tests/MappingEngine_test.cpp
     tests/SimulatorCatalog_test.cpp
     tests/BrowserBridge_test.cpp

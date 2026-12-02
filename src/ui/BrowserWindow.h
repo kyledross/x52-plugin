@@ -67,6 +67,12 @@ private:
     static const char* OnSearchDataRefs(XPLMWindowID inWindowID,
                                         const char* inJSON,
                                         void* inRefcon);
+    static const char* OnReadDataRefs(XPLMWindowID inWindowID,
+                                      const char* inJSON,
+                                      void* inRefcon);
+    static const char* OnIdentifyLed(XPLMWindowID inWindowID,
+                                     const char* inJSON,
+                                     void* inRefcon);
     static const char* OnPreviewHardware(XPLMWindowID inWindowID,
                                          const char* inJSON,
                                          void* inRefcon);

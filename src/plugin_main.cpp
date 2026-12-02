@@ -17,6 +17,7 @@
 #include "aircraft/AircraftDetector.h"
 #include "aircraft/ConfigRepository.h"
 #include "catalog/SimulatorCatalog.h"
+#include "engine/LedController.h"
 #include "engine/MappingEngine.h"
 #include "engine/MfdPresenter.h"
 #include "hardware/X52Device.h"
@@ -43,6 +44,7 @@ std::unique_ptr<x52::aircraft::ConfigRepository> gRepository;
 std::unique_ptr<x52::aircraft::AircraftDetector> gDetector;
 std::unique_ptr<x52::engine::MappingEngine> gEngine;
 std::unique_ptr<x52::engine::MfdPresenter> gPresenter;
+std::unique_ptr<x52::engine::LedController> gLedController;
 std::unique_ptr<x52::catalog::SimulatorCatalog> gCatalog;
 std::unique_ptr<x52::ui::BrowserBridge> gBridge;
 std::unique_ptr<x52::ui::BrowserWindow> gBrowserWindow;
@@ -99,6 +101,12 @@ void ApplyLoadedAircraft(const x52::aircraft::AircraftIdentity& identity) {
 
     if (identity.relativePath.empty()) {
         x52::aircraft::AircraftConfig emptyCfg;
+        if (gLedController) {
+            gLedController->SetConfig(emptyCfg);
+            if (!gBrowserWindow || !gBrowserWindow->IsVisible()) {
+                gLedController->Update(0.0f, gDevice ? gDevice->CurrentMode() : 1, true);
+            }
+        }
         gEngine->SetAircraftConfig(std::move(emptyCfg));
         gLastActionDesc = "No Aircraft";
         if (gBrowserWindow) {
@@ -112,7 +120,12 @@ void ApplyLoadedAircraft(const x52::aircraft::AircraftIdentity& identity) {
         gRepository->LoadOrCreateAircraft(identity.relativePath, identity.uiName);
     gXPlane->LogInfo("Loaded mappings for aircraft: " + cfg.aircraftName +
                      " (" + std::to_string(cfg.mappings.size()) + " mappings)");
-    gPresenter->ApplyAircraftLighting(cfg);
+    if (gLedController) {
+        gLedController->SetConfig(cfg);
+        if (!gBrowserWindow || !gBrowserWindow->IsVisible()) {
+            gLedController->Update(0.0f, gDevice ? gDevice->CurrentMode() : 1, true);
+        }
+    }
     gEngine->SetAircraftConfig(std::move(cfg));
     gLastActionDesc = "Ready";
     if (gBrowserWindow) {
@@ -143,7 +156,7 @@ int ToggleConfigCommandHandler(XPLMCommandRef /*inCommand*/,
     return 0;
 }
 
-float FlightLoopCallback(float /*inElapsedSinceLastCall*/,
+float FlightLoopCallback(float inElapsedSinceLastCall,
                          float /*inElapsedTimeSinceLastFlightLoop*/,
                          int inCounter,
                          void* /*inRefcon*/) {
@@ -173,8 +186,12 @@ float FlightLoopCallback(float /*inElapsedSinceLastCall*/,
     const bool shifted = gDevice->IsPinkyShifted();
     bool stateChanged = (connected != gPrevConnected || mode != gPrevMode || shifted != gPrevShifted);
 
-    if (justConnected && !uiVisible) {
-        gPresenter->ApplyAircraftLighting(gEngine->ActiveAircraftConfig());
+    if (connected && gLedController) {
+        if (uiVisible) {
+            gLedController->UpdateIdentify(inElapsedSinceLastCall);
+        } else {
+            gLedController->Update(inElapsedSinceLastCall, mode, justConnected);
+        }
     }
 
     if (connected) {
@@ -242,6 +259,7 @@ PLUGIN_API int XPluginStart(char* outName, char* outSig, char* outDesc) {
     gDetector = std::make_unique<x52::aircraft::AircraftDetector>(*gXPlane);
     gEngine = std::make_unique<x52::engine::MappingEngine>(*gXPlane);
     gPresenter = std::make_unique<x52::engine::MfdPresenter>(*gDevice);
+    gLedController = std::make_unique<x52::engine::LedController>(*gDevice, *gXPlane);
     gCatalog = std::make_unique<x52::catalog::SimulatorCatalog>();
 
     gGlobalSettings = gRepository->LoadGlobalSettings();
@@ -249,7 +267,7 @@ PLUGIN_API int XPluginStart(char* outName, char* outSig, char* outDesc) {
     LoadSimulatorCatalog();
 
     gBridge = std::make_unique<x52::ui::BrowserBridge>(
-        *gDevice, *gRepository, *gEngine, *gPresenter, *gCatalog, *gXPlane, gGlobalSettings);
+        *gDevice, *gRepository, *gEngine, *gPresenter, *gLedController, *gCatalog, *gXPlane, gGlobalSettings);
     gBrowserWindow = std::make_unique<x52::ui::BrowserWindow>(
         (pluginRoot / "ui" / "index.html").string(), *gBridge);
 
@@ -295,6 +313,7 @@ PLUGIN_API void XPluginStop(void) {
     }
     gBridge.reset();
     gCatalog.reset();
+    gLedController.reset();
     gPresenter.reset();
     gEngine.reset();
     gDetector.reset();
@@ -349,6 +368,9 @@ PLUGIN_API void XPluginReceiveMessage(XPLMPluginID /*inFromWho*/,
     } else if (inMessage == XPLM_MSG_DATAREFS_ADDED) {
         if (gCatalog && gXPlane) {
             gCatalog->MergeLiveDataRefs(gXPlane->EnumerateLiveDataRefs());
+        }
+        if (gLedController) {
+            gLedController->NotifyDataRefsAdded();
         }
     }
 }

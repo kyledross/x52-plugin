@@ -178,6 +178,7 @@ bool ConfigRepository::CopyMappingsFrom(const std::string& sourceRelativePath,
         dest.mfdBrightness = source.mfdBrightness;
         dest.ledBrightness = source.ledBrightness;
         dest.leds = source.leds;
+        dest.ledRules = source.ledRules;
     }
     return true;
 }

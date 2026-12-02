@@ -16,7 +16,10 @@
 
 #pragma once
 
+#include "xplane/IXPlaneApi.h"
+
 #include <charconv>
+#include <optional>
 #include <string>
 #include <string_view>
 
@@ -54,6 +57,59 @@ inline ParsedDataRef ParseDataRef(std::string_view rawName) {
         }
     }
     return {std::string(rawName), -1};
+}
+
+/**
+ * @brief Result of reading a numeric X-Plane dataref scalar or array element.
+ */
+struct DataRefReadResult {
+    double value = 0.0;
+    bool isInteger = false;
+};
+
+/**
+ * @brief Reads a numeric scalar or array dataref element as a double, preserving
+ *        whether the underlying X-Plane type is integral.
+ */
+inline std::optional<DataRefReadResult> ReadNumericDataRef(xp::IXPlaneApi& xplane,
+                                                           void* drRef,
+                                                           int types,
+                                                           int arrayIndex) {
+    if (!drRef) {
+        return std::nullopt;
+    }
+
+    auto hasType = [types](xp::DataRefType flag) {
+        return (types & static_cast<int>(flag)) != 0;
+    };
+
+    if (arrayIndex >= 0) {
+        if (hasType(xp::DataRefType::FloatArray)) {
+            return DataRefReadResult{
+                static_cast<double>(xplane.GetDatafArray(drRef, arrayIndex)),
+                false,
+            };
+        }
+        if (hasType(xp::DataRefType::IntArray)) {
+            return DataRefReadResult{
+                static_cast<double>(xplane.GetDataiArray(drRef, arrayIndex)),
+                true,
+            };
+        }
+        return std::nullopt;
+    }
+
+    if (hasType(xp::DataRefType::Double)) {
+        return DataRefReadResult{xplane.GetDatad(drRef), false};
+    }
+    if (hasType(xp::DataRefType::Float)) {
+        return DataRefReadResult{static_cast<double>(xplane.GetDataf(drRef)), false};
+    }
+    if (hasType(xp::DataRefType::Int)) {
+        return DataRefReadResult{static_cast<double>(xplane.GetDatai(drRef)), true};
+    }
+
+    return std::nullopt;
 }
 
 } // namespace x52::engine

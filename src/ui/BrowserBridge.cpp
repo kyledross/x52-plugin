@@ -16,6 +16,7 @@
 
 #include "ui/BrowserBridge.h"
 
+#include "engine/DataRefUtils.h"
 #include "hardware/X52Protocol.h"
 
 #include <nlohmann/json.hpp>
@@ -23,6 +24,7 @@
 #include <algorithm>
 #include <array>
 #include <ctime>
+#include <unordered_set>
 
 namespace x52::ui {
 
@@ -59,6 +61,7 @@ BrowserBridge::BrowserBridge(IX52Device& device,
                              aircraft::ConfigRepository& repository,
                              engine::MappingEngine& engine,
                              engine::MfdPresenter& presenter,
+                             engine::LedController& ledController,
                              catalog::SimulatorCatalog& catalog,
                              xp::IXPlaneApi& xplane,
                              aircraft::GlobalSettings& globalSettings)
@@ -66,6 +69,7 @@ BrowserBridge::BrowserBridge(IX52Device& device,
       m_repository(repository),
       m_engine(engine),
       m_presenter(presenter),
+      m_ledController(ledController),
       m_catalog(catalog),
       m_xplane(xplane),
       m_globalSettings(globalSettings) {}
@@ -127,6 +131,84 @@ std::string BrowserBridge::HandleSearchDataRefs(std::string_view jsonStr) const 
     return nlohmann::json{{"items", items}}.dump();
 }
 
+std::string BrowserBridge::HandleReadDataRefs(std::string_view jsonStr) const {
+    const nlohmann::json req = ParseJsonObject(jsonStr);
+    nlohmann::json values = nlohmann::json::object();
+
+    if (req.contains("datarefs") && req["datarefs"].is_array()) {
+        constexpr std::size_t kMaxBatchSize = 64;
+        std::unordered_set<std::string> seen;
+        for (const auto& item : req["datarefs"]) {
+            if (!item.is_string()) {
+                continue;
+            }
+            const std::string raw = item.get<std::string>();
+            if (raw.empty() || !seen.insert(raw).second) {
+                continue;
+            }
+            if (seen.size() > kMaxBatchSize) {
+                break;
+            }
+
+            const engine::ParsedDataRef parsed = engine::ParseDataRef(raw);
+            void* handle = m_xplane.FindDataRef(parsed.name);
+            if (!handle) {
+                values[raw] = {{"found", false}};
+                continue;
+            }
+
+            const int types = m_xplane.GetDataRefTypes(handle);
+            const auto readRes = engine::ReadNumericDataRef(m_xplane, handle, types, parsed.index);
+            if (!readRes.has_value()) {
+                values[raw] = {{"found", true}, {"unsupported", true}};
+                continue;
+            }
+
+            values[raw] = {
+                {"found", true},
+                {"value", readRes->value},
+                {"isInteger", readRes->isInteger},
+            };
+        }
+    }
+
+    return nlohmann::json{{"values", std::move(values)}}.dump();
+}
+
+std::string BrowserBridge::HandleIdentifyLed(std::string_view jsonStr) {
+    const nlohmann::json req = ParseJsonObject(jsonStr);
+
+    if (!req.contains("led") || !req["led"].is_string()) {
+        m_ledController.ClearIdentifyLed();
+        return nlohmann::json{{"ok", true}}.dump();
+    }
+
+    const std::string ledKey = req["led"].get<std::string>();
+    X52LedId ledId{};
+    if (ledKey.empty() || !ParseLedKeyName(ledKey, ledId)) {
+        m_ledController.ClearIdentifyLed();
+        return nlohmann::json{{"ok", true}}.dump();
+    }
+
+    const auto& activeCfg = m_engine.ActiveAircraftConfig();
+    X52LedColor color = activeCfg.leds[static_cast<std::size_t>(ledId)];
+    if (req.contains("color") && req["color"].is_string()) {
+        X52LedColor parsedColor{};
+        if (ParseLedColorName(req["color"].get<std::string>(), parsedColor)) {
+            color = parsedColor;
+        }
+    }
+
+    uint8_t brightness = activeCfg.ledBrightness;
+    if (req.contains("ledBrightness") && req["ledBrightness"].is_number_integer()) {
+        brightness = static_cast<uint8_t>(
+            std::clamp(req["ledBrightness"].get<int>(), 0, static_cast<int>(kMaxBrightness)));
+    }
+
+    m_ledController.SetIdentifyLed(ledId, color, brightness);
+    return nlohmann::json{{"ok", true}}.dump();
+}
+
 std::string BrowserBridge::HandlePreviewHardware(std::string_view jsonStr) {
     const nlohmann::json req = ParseJsonObject(jsonStr);
     aircraft::AircraftConfig previewCfg = m_engine.ActiveAircraftConfig();
@@ -154,6 +236,13 @@ std::string BrowserBridge::HandlePreviewHardware(std::string_view jsonStr) {
     }
 
     m_presenter.ApplyAircraftLighting(previewCfg);
+
+    if (const auto idLed = m_ledController.IdentifiedLed(); idLed.has_value()) {
+        m_ledController.SetIdentifyLed(
+            *idLed,
+            previewCfg.leds[static_cast<std::size_t>(*idLed)],
+            previewCfg.ledBrightness);
+    }
 
     if (req.contains("globalSettings") && req["globalSettings"].is_object()) {
         const aircraft::GlobalSettings previewGlobal =
@@ -212,7 +301,9 @@ std::string BrowserBridge::HandleSaveConfig(std::string_view jsonStr) {
     }
 
     const auto& savedCfg = m_engine.ActiveAircraftConfig();
-    m_presenter.ApplyAircraftLighting(savedCfg);
+    m_ledController.ClearIdentifyLed();
+    m_ledController.SetConfig(savedCfg);
+    m_ledController.Update(0.0f, m_device.CurrentMode(), true);
     m_presenter.SyncClockAndDate(m_globalSettings, m_xplane, std::time(nullptr), true);
     m_presenter.UpdateDisplay(m_device.CurrentMode(),
                               m_device.IsPinkyShifted(),
@@ -238,7 +329,9 @@ std::string BrowserBridge::HandleDiscardConfig() {
 }
 
 void BrowserBridge::RestoreSavedHardware() {
-    m_presenter.ApplyAircraftLighting(m_engine.ActiveAircraftConfig());
+    m_ledController.ClearIdentifyLed();
+    m_ledController.SetConfig(m_engine.ActiveAircraftConfig());
+    m_ledController.Update(0.0f, m_device.CurrentMode(), true);
     m_presenter.SyncClockAndDate(m_globalSettings, m_xplane, std::time(nullptr), true);
 }
 

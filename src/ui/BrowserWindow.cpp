@@ -98,6 +98,8 @@ void BrowserWindow::EnsureCreated() {
     XPLMWindowAddBrowserFunction(m_window, "getInitialState", &BrowserWindow::OnGetInitialState, this);
     XPLMWindowAddBrowserFunction(m_window, "searchCommands", &BrowserWindow::OnSearchCommands, this);
     XPLMWindowAddBrowserFunction(m_window, "searchDataRefs", &BrowserWindow::OnSearchDataRefs, this);
+    XPLMWindowAddBrowserFunction(m_window, "readDataRefs", &BrowserWindow::OnReadDataRefs, this);
+    XPLMWindowAddBrowserFunction(m_window, "identifyLed", &BrowserWindow::OnIdentifyLed, this);
     XPLMWindowAddBrowserFunction(m_window, "previewHardware", &BrowserWindow::OnPreviewHardware, this);
     XPLMWindowAddBrowserFunction(m_window, "copyFromAircraft", &BrowserWindow::OnCopyFromAircraft, this);
     XPLMWindowAddBrowserFunction(m_window, "saveConfig", &BrowserWindow::OnSaveConfig, this);
@@ -250,6 +252,28 @@ const char* BrowserWindow::OnSearchDataRefs(XPLMWindowID /*inWindowID*/,
         return XPLMReturnString("{\"items\":[]}");
     }
     const std::string res = self->m_bridge.HandleSearchDataRefs(inJSON ? inJSON : "{}");
+    return XPLMReturnString(res.c_str());
+}
+
+const char* BrowserWindow::OnReadDataRefs(XPLMWindowID /*inWindowID*/,
+                                          const char* inJSON,
+                                          void* inRefcon) {
+    auto* self = static_cast<BrowserWindow*>(inRefcon);
+    if (!self) {
+        return XPLMReturnString("{\"values\":{}}");
+    }
+    const std::string res = self->m_bridge.HandleReadDataRefs(inJSON ? inJSON : "{}");
+    return XPLMReturnString(res.c_str());
+}
+
+const char* BrowserWindow::OnIdentifyLed(XPLMWindowID /*inWindowID*/,
+                                         const char* inJSON,
+                                         void* inRefcon) {
+    auto* self = static_cast<BrowserWindow*>(inRefcon);
+    if (!self) {
+        return XPLMReturnString("{\"ok\":false}");
+    }
+    const std::string res = self->m_bridge.HandleIdentifyLed(inJSON ? inJSON : "{}");
     return XPLMReturnString(res.c_str());
 }
 
