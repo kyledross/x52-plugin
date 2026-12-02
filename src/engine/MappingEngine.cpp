@@ -102,6 +102,10 @@ void MappingEngine::ReleaseAllHeldCommands() {
 ButtonActionResult MappingEngine::HandleButtonEvent(const X52ButtonEvent& event) {
     ButtonActionResult result{};
 
+    if (m_uiSuppressed) {
+        return result;
+    }
+
     if (event.button == static_cast<int>(X52Button::Clutch)) {
         result.clutchStateChanged = m_clutch.HandleClutchEvent(event.pressed);
         if (m_clutch.IsEngaged()) {
@@ -110,7 +114,7 @@ ButtonActionResult MappingEngine::HandleButtonEvent(const X52ButtonEvent& event)
         return result;
     }
 
-    if (IsModifierButton(event.button) || m_uiSuppressed) {
+    if (IsModifierButton(event.button)) {
         return result;
     }
 

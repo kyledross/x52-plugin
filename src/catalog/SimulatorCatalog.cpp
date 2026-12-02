@@ -153,6 +153,7 @@ bool SimulatorCatalog::LoadCommandsFile(const std::filesystem::path& path) {
     }
 
     m_commands.clear();
+    m_commandIndex.clear();
     std::string line;
     while (std::getline(in, line)) {
         StripCr(line);
@@ -172,17 +173,61 @@ bool SimulatorCatalog::LoadCommandsFile(const std::filesystem::path& path) {
             ? Trim(std::string_view(trimmed).substr(splitPos))
             : std::string{};
 
-        m_commands.push_back(CatalogEntry{
-            .path = std::move(cmdPath),
-            .type = "command",
-            .description = std::move(desc),
-            .writable = true,
-        });
+        if (m_commandIndex.find(cmdPath) == m_commandIndex.end()) {
+            m_commandIndex[cmdPath] = m_commands.size();
+            m_commands.push_back(CatalogEntry{
+                .path = std::move(cmdPath),
+                .type = "command",
+                .description = std::move(desc),
+                .writable = true,
+            });
+        }
     }
 
     std::sort(m_commands.begin(), m_commands.end(),
               [](const CatalogEntry& a, const CatalogEntry& b) { return a.path < b.path; });
+    RebuildCommandIndex();
     return true;
+}
+
+void SimulatorCatalog::RebuildCommandIndex() {
+    m_commandIndex.clear();
+    m_commandIndex.reserve(m_commands.size());
+    for (std::size_t i = 0; i < m_commands.size(); ++i) {
+        m_commandIndex[m_commands[i].path] = i;
+    }
+}
+
+std::size_t SimulatorCatalog::MergeLiveCommands(const std::vector<CatalogEntry>& liveEntries) {
+    std::size_t added = 0;
+    for (const auto& entry : liveEntries) {
+        if (entry.path.empty()) {
+            continue;
+        }
+        const auto it = m_commandIndex.find(entry.path);
+        if (it == m_commandIndex.end()) {
+            m_commandIndex[entry.path] = m_commands.size();
+            m_commands.push_back(CatalogEntry{
+                .path = entry.path,
+                .type = "command",
+                .description = entry.description,
+                .writable = true,
+            });
+            ++added;
+        } else {
+            auto& existing = m_commands[it->second];
+            if (existing.description.empty() && !entry.description.empty()) {
+                existing.description = entry.description;
+            }
+        }
+    }
+
+    if (added > 0) {
+        std::sort(m_commands.begin(), m_commands.end(),
+                  [](const CatalogEntry& a, const CatalogEntry& b) { return a.path < b.path; });
+        RebuildCommandIndex();
+    }
+    return added;
 }
 
 bool SimulatorCatalog::LoadDataRefsFile(const std::filesystem::path& path) {

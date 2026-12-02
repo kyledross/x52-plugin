@@ -36,13 +36,15 @@ struct CatalogEntry {
 };
 
 /**
- * @brief Indexes Commands.txt, DataRefs.txt, and live runtime XPLM400 datarefs
- *        for fast autocomplete search in the configuration UI.
+ * @brief Indexes Commands.txt, DataRefs.txt, live runtime XPLM400 datarefs,
+ *        and live commands from X-Plane's Local Web API for fast autocomplete
+ *        search in the configuration UI.
  */
 class SimulatorCatalog {
 public:
     bool LoadCommandsFile(const std::filesystem::path& path);
     bool LoadDataRefsFile(const std::filesystem::path& path);
+    std::size_t MergeLiveCommands(const std::vector<CatalogEntry>& liveEntries);
     void MergeLiveDataRefs(const std::vector<CatalogEntry>& liveEntries);
 
     std::vector<CatalogEntry> SearchCommands(std::string_view query,
@@ -56,7 +58,10 @@ public:
     std::size_t DataRefCount() const { return m_dataRefs.size(); }
 
 private:
+    void RebuildCommandIndex();
+
     std::vector<CatalogEntry> m_commands;
+    std::unordered_map<std::string, std::size_t> m_commandIndex;
     std::vector<CatalogEntry> m_dataRefs;
     std::unordered_map<std::string, std::size_t> m_dataRefIndex;
 };

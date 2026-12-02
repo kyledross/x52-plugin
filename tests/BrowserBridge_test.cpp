@@ -98,6 +98,13 @@ TEST_F(BrowserBridgeTest, HandlesPreviewSaveDiscardAndCopyFrom) {
     EXPECT_EQ(initJson["buttons"].size(), static_cast<std::size_t>(kButtonCount));
     EXPECT_EQ(initJson["leds"].size(), kLedCount);
     EXPECT_EQ(initJson["savedAircraft"].size(), 2u);
+    EXPECT_FALSE(initJson["buttons"][static_cast<std::size_t>(X52Button::Trigger1)].contains("led"));
+    EXPECT_EQ(initJson["buttons"][static_cast<std::size_t>(X52Button::Fire)]["led"], "fire");
+    EXPECT_EQ(initJson["buttons"][static_cast<std::size_t>(X52Button::A)]["led"], "fire_a");
+    EXPECT_FALSE(initJson["buttons"][static_cast<std::size_t>(X52Button::C)].contains("led"));
+    EXPECT_EQ(initJson["buttons"][static_cast<std::size_t>(X52Button::T1)]["led"], "t1_t2");
+    EXPECT_EQ(initJson["buttons"][static_cast<std::size_t>(X52Button::Pov2N)]["led"], "pov_2");
+    EXPECT_EQ(initJson["buttons"][static_cast<std::size_t>(X52Button::Clutch)]["led"], "clutch");
 
     // Live preview sends temporary brightness without modifying saved config
     EXPECT_CALL(dev, SetMfdBrightness(_)).Times(AnyNumber());

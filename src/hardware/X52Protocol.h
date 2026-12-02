@@ -17,6 +17,7 @@
 #pragma once
 
 #include <cstdint>
+#include <optional>
 #include <span>
 #include <string_view>
 #include <utility>
@@ -203,6 +204,11 @@ bool ParseX52ProHidReport(std::span<const uint8_t> data,
  *        rather than a standard user-mappable action button.
  */
 bool IsModifierButton(int buttonId);
+
+/**
+ * @brief Returns the configurable LED physically associated with a button, if any.
+ */
+std::optional<X52LedId> LedForButton(int buttonId);
 
 /**
  * @brief Builds the EP0 control transfer(s) to set one logical LED's color/state.

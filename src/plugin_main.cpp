@@ -17,6 +17,7 @@
 #include "aircraft/AircraftDetector.h"
 #include "aircraft/ConfigRepository.h"
 #include "catalog/SimulatorCatalog.h"
+#include "catalog/WebApiCommandFetcher.h"
 #include "engine/LedController.h"
 #include "engine/MappingEngine.h"
 #include "engine/MfdPresenter.h"
@@ -46,6 +47,7 @@ std::unique_ptr<x52::engine::MappingEngine> gEngine;
 std::unique_ptr<x52::engine::MfdPresenter> gPresenter;
 std::unique_ptr<x52::engine::LedController> gLedController;
 std::unique_ptr<x52::catalog::SimulatorCatalog> gCatalog;
+std::unique_ptr<x52::catalog::WebApiCommandFetcher> gCommandFetcher;
 std::unique_ptr<x52::ui::BrowserBridge> gBridge;
 std::unique_ptr<x52::ui::BrowserWindow> gBrowserWindow;
 
@@ -60,6 +62,7 @@ int gPrevMode = 1;
 bool gPrevShifted = false;
 bool gPrevClutch = false;
 bool gPrevUiVisible = false;
+bool gInitialLiveCommandsRequested = false;
 int gLastAircraftPollFrame = -100;
 
 std::filesystem::path ResolvePluginRoot() {
@@ -166,7 +169,25 @@ float FlightLoopCallback(float inElapsedSinceLastCall,
 
     PollAircraftIfNeeded(inCounter, false);
 
+    if (!gInitialLiveCommandsRequested && gCommandFetcher) {
+        gInitialLiveCommandsRequested = true;
+        gCommandFetcher->RequestRefresh();
+    }
+    if (gCommandFetcher && gCatalog) {
+        if (const auto liveCommands = gCommandFetcher->TakePendingCommands()) {
+            const std::size_t added = gCatalog->MergeLiveCommands(*liveCommands);
+            if (added > 0) {
+                gXPlane->LogInfo("Merged " + std::to_string(added) +
+                                 " live commands from X-Plane Web API (total " +
+                                 std::to_string(gCatalog->CommandCount()) + " commands)");
+            }
+        }
+    }
+
     const bool uiVisible = gBrowserWindow && gBrowserWindow->IsVisible();
+    if (!gPrevUiVisible && uiVisible && gCommandFetcher) {
+        gCommandFetcher->RequestRefresh();
+    }
     if (gPrevUiVisible && !uiVisible && gBridge) {
         // Restore saved MFD/LED state if the user closed the window via the title-bar button.
         gBridge->RestoreSavedHardware();
@@ -275,6 +296,7 @@ PLUGIN_API int XPluginStart(char* outName, char* outSig, char* outDesc) {
     gPresenter = std::make_unique<x52::engine::MfdPresenter>(*gDevice);
     gLedController = std::make_unique<x52::engine::LedController>(*gDevice, *gXPlane);
     gCatalog = std::make_unique<x52::catalog::SimulatorCatalog>();
+    gCommandFetcher = std::make_unique<x52::catalog::WebApiCommandFetcher>();
 
     gGlobalSettings = gRepository->LoadGlobalSettings();
     gEngine->SetGlobalSettings(gGlobalSettings);
@@ -322,6 +344,10 @@ PLUGIN_API void XPluginStop(void) {
         gToggleConfigCmd = nullptr;
     }
     ShutdownHardware();
+    if (gCommandFetcher) {
+        gCommandFetcher->Stop();
+        gCommandFetcher.reset();
+    }
     gDevice.reset();
     gBridge.reset();
     gCatalog.reset();
@@ -337,6 +363,11 @@ PLUGIN_API int XPluginEnable(void) {
     if (gDevice) {
         gDevice->Start();
     }
+    gInitialLiveCommandsRequested = false;
+    if (gCommandFetcher) {
+        gCommandFetcher->Start();
+        gCommandFetcher->RequestRefresh();
+    }
     if (gDetector) {
         gDetector->Reset();
         PollAircraftIfNeeded(0, true);
@@ -350,6 +381,9 @@ PLUGIN_API int XPluginEnable(void) {
 PLUGIN_API void XPluginDisable(void) {
     if (gFlightLoopId) {
         XPLMScheduleFlightLoop(gFlightLoopId, 0.0f, 0);
+    }
+    if (gCommandFetcher) {
+        gCommandFetcher->Stop();
     }
     if (gEngine) {
         gEngine->ReleaseAllHeldCommands();
@@ -367,6 +401,9 @@ PLUGIN_API void XPluginReceiveMessage(XPLMPluginID /*inFromWho*/,
         if (gCatalog && gXPlane) {
             gCatalog->MergeLiveDataRefs(gXPlane->EnumerateLiveDataRefs());
         }
+        if (gCommandFetcher) {
+            gCommandFetcher->RequestRefresh();
+        }
         if (gDetector) {
             gDetector->Reset();
             PollAircraftIfNeeded(0, true);
@@ -378,6 +415,9 @@ PLUGIN_API void XPluginReceiveMessage(XPLMPluginID /*inFromWho*/,
     } else if (inMessage == XPLM_MSG_DATAREFS_ADDED) {
         if (gCatalog && gXPlane) {
             gCatalog->MergeLiveDataRefs(gXPlane->EnumerateLiveDataRefs());
+        }
+        if (gCommandFetcher) {
+            gCommandFetcher->RequestRefresh();
         }
         if (gLedController) {
             gLedController->NotifyDataRefsAdded();

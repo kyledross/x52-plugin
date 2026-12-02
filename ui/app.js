@@ -19,19 +19,24 @@
 
   const FALLBACK_BUTTONS = [
     { id: 0, name: "Trigger Stage 1", modifier: false },
-    { id: 1, name: "Fire", modifier: false },
-    { id: 2, name: "Button A", modifier: false },
-    { id: 3, name: "Button B", modifier: false },
+    { id: 1, name: "Fire", modifier: false, led: "fire" },
+    { id: 2, name: "Button A", modifier: false, led: "fire_a" },
+    { id: 3, name: "Button B", modifier: false, led: "fire_b" },
     { id: 4, name: "Button C", modifier: false },
-    { id: 6, name: "Button D", modifier: false },
-    { id: 7, name: "Button E", modifier: false },
-    { id: 8, name: "Toggle T1 (Up)", modifier: false },
-    { id: 9, name: "Toggle T2 (Down)", modifier: false },
-    { id: 10, name: "Toggle T3 (Up)", modifier: false },
-    { id: 11, name: "Toggle T4 (Down)", modifier: false },
-    { id: 12, name: "Toggle T5 (Up)", modifier: false },
-    { id: 13, name: "Toggle T6 (Down)", modifier: false },
+    { id: 6, name: "Button D", modifier: false, led: "fire_d" },
+    { id: 7, name: "Button E", modifier: false, led: "fire_e" },
+    { id: 8, name: "Toggle T1 (Up)", modifier: false, led: "t1_t2" },
+    { id: 9, name: "Toggle T2 (Down)", modifier: false, led: "t1_t2" },
+    { id: 10, name: "Toggle T3 (Up)", modifier: false, led: "t3_t4" },
+    { id: 11, name: "Toggle T4 (Down)", modifier: false, led: "t3_t4" },
+    { id: 12, name: "Toggle T5 (Up)", modifier: false, led: "t5_t6" },
+    { id: 13, name: "Toggle T6 (Down)", modifier: false, led: "t5_t6" },
     { id: 14, name: "Trigger Stage 2", modifier: false },
+    { id: 19, name: "POV 2 North", modifier: false, led: "pov_2" },
+    { id: 20, name: "POV 2 East", modifier: false, led: "pov_2" },
+    { id: 21, name: "POV 2 South", modifier: false, led: "pov_2" },
+    { id: 22, name: "POV 2 West", modifier: false, led: "pov_2" },
+    { id: 30, name: "Clutch (i)", modifier: true, led: "clutch" },
   ];
 
   const FALLBACK_LEDS = [
@@ -136,7 +141,7 @@
       acfBadge.textContent = "Aircraft: " + (status.aircraftName || "None");
       acfBadge.title = status.aircraftRelativePath || "";
     }
-    if (connBadge) {
+    if (connBadge && typeof status.connected === "boolean") {
       connBadge.textContent = status.connected ? "Controller: Connected" : "Controller: Disconnected";
       connBadge.className = "badge " + (status.connected ? "connected" : "disconnected");
     }
@@ -147,7 +152,7 @@
         refreshLiveLedIndicators();
       }
     }
-    if (shiftBadge) {
+    if (shiftBadge && typeof status.shifted === "boolean") {
       shiftBadge.textContent = status.shifted ? "Shift: On" : "Shift: Off";
       shiftBadge.className = status.shifted ? "pill" : "pill muted";
     }
@@ -1202,7 +1207,43 @@
     }
   }
 
+  function ledKeyForButton(evt) {
+    if (evt && typeof evt.led === "string" && evt.led) {
+      return evt.led;
+    }
+    if (evt && typeof evt.button === "number") {
+      const meta = buttonsMeta.find((b) => b.id === evt.button);
+      if (meta && typeof meta.led === "string" && meta.led) {
+        return meta.led;
+      }
+    }
+    return null;
+  }
+
   function handleLiveButtonPress(evt) {
+    if (activeTab === "leds") {
+      if (!evt.pressed) {
+        return;
+      }
+      const ledKey = ledKeyForButton(evt);
+      if (!ledKey) {
+        return;
+      }
+      if (ledKey !== activeIdentifyLed) {
+        hideAutocomplete();
+      }
+      setActiveIdentifyLed(ledKey);
+      const cardEl = document.querySelector('.led-card[data-led="' + ledKey + '"]');
+      if (cardEl) {
+        cardEl.scrollIntoView({ block: "nearest", behavior: "smooth" });
+      }
+      return;
+    }
+
+    if (activeTab !== "buttons") {
+      return;
+    }
+
     const banner = document.getElementById("last-event");
     if (banner && evt.pressed) {
       banner.textContent =
@@ -1212,9 +1253,6 @@
     if (!evt.pressed || evt.modifier) {
       return;
     }
-
-    // Switch to Buttons tab if user presses a physical button while on another tab.
-    activateTab("buttons");
 
     const filterEl = document.getElementById("filter-mode");
     if (filterEl.value !== "all" && filterEl.value !== String(evt.mode)) {

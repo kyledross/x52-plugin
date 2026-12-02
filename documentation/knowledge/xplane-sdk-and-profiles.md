@@ -85,9 +85,11 @@ This document summarizes the X-Plane SDK capabilities, aircraft identification, 
 - `XPLMCountDataRefs()`, `XPLMGetDataRefsByIndex()`, and `XPLMGetDataRefInfo()` enumerate all registered datarefs—including custom aircraft and third-party plugin datarefs—along with exact runtime `XPLMDataTypeID` (`xplmType_Int`, `Float`, `Double`, `IntArray`, `FloatArray`, `Data`) and `writable` flag.
 - Listen for `XPLM_MSG_DATAREFS_ADDED` (coalesced by X-Plane) to refresh the runtime dataref catalog when new aircraft or plugins register datarefs.
 
-### Custom Commands
-- There is no `XPLMCountCommands()` in the XPLM API, so custom aircraft/plugin commands not listed in `Commands.txt` cannot be enumerated automatically.
-- The UI uses a searchable combobox populated from `Commands.txt` while allowing free-text entry of any custom command path (validated at runtime via `XPLMFindCommand`).
+### Custom & Third-Party Plugin Commands
+- There is no `XPLMCountCommands()` in the XPLM C/C++ API (verified against `XPLM_64.so` in X-Plane 12.4.4).
+- Starting with X-Plane 12.1.4, X-Plane's built-in **Local Web API** (enabled by default on `127.0.0.1:8086`, or `--web_server_port=<port>`) exposes `GET /api/v2/commands`, which returns all live registered commands—including third-party plugin and custom aircraft commands—with `name` and `description`.
+- `WebApiCommandFetcher` queries `GET /api/v2/commands` on a background thread (never blocking the flight loop) on enable, aircraft load, `XPLM_MSG_DATAREFS_ADDED`, and when opening the Config UI, merging results into `SimulatorCatalog`.
+- If the Local Web API is disabled or unreachable, the UI falls back cleanly to `Commands.txt` while still allowing free-text entry of any custom command path (validated at runtime via `XPLMFindCommand`).
 
 ### Command Execution Modes
 - **`command_once`**: Invokes `XPLMCommandOnce(cmd)` on press (for discrete toggles/triggers).

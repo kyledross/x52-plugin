@@ -202,5 +202,34 @@ TEST(X52ProtocolLookupTest, LedKeyAndColorRoundTrip) {
     EXPECT_EQ(LedColorName(color), "amber");
 }
 
+TEST(X52ProtocolLookupTest, MapsButtonsToAssociatedLeds) {
+    EXPECT_EQ(LedForButton(static_cast<int>(X52Button::Fire)), X52LedId::Fire);
+    EXPECT_EQ(LedForButton(static_cast<int>(X52Button::A)), X52LedId::FireA);
+    EXPECT_EQ(LedForButton(static_cast<int>(X52Button::B)), X52LedId::FireB);
+    EXPECT_EQ(LedForButton(static_cast<int>(X52Button::D)), X52LedId::FireD);
+    EXPECT_EQ(LedForButton(static_cast<int>(X52Button::E)), X52LedId::FireE);
+    EXPECT_EQ(LedForButton(static_cast<int>(X52Button::T1)), X52LedId::T1T2);
+    EXPECT_EQ(LedForButton(static_cast<int>(X52Button::T2)), X52LedId::T1T2);
+    EXPECT_EQ(LedForButton(static_cast<int>(X52Button::T3)), X52LedId::T3T4);
+    EXPECT_EQ(LedForButton(static_cast<int>(X52Button::T4)), X52LedId::T3T4);
+    EXPECT_EQ(LedForButton(static_cast<int>(X52Button::T5)), X52LedId::T5T6);
+    EXPECT_EQ(LedForButton(static_cast<int>(X52Button::T6)), X52LedId::T5T6);
+    EXPECT_EQ(LedForButton(static_cast<int>(X52Button::Pov2N)), X52LedId::Pov2);
+    EXPECT_EQ(LedForButton(static_cast<int>(X52Button::Pov2E)), X52LedId::Pov2);
+    EXPECT_EQ(LedForButton(static_cast<int>(X52Button::Pov2S)), X52LedId::Pov2);
+    EXPECT_EQ(LedForButton(static_cast<int>(X52Button::Pov2W)), X52LedId::Pov2);
+    EXPECT_EQ(LedForButton(static_cast<int>(X52Button::Clutch)), X52LedId::Clutch);
+
+    EXPECT_FALSE(LedForButton(static_cast<int>(X52Button::Trigger1)).has_value());
+    EXPECT_FALSE(LedForButton(static_cast<int>(X52Button::C)).has_value());
+    EXPECT_FALSE(LedForButton(static_cast<int>(X52Button::Pinky)).has_value());
+    EXPECT_FALSE(LedForButton(static_cast<int>(X52Button::Trigger2)).has_value());
+    EXPECT_FALSE(LedForButton(static_cast<int>(X52Button::ThrottleHatN)).has_value());
+    EXPECT_FALSE(LedForButton(static_cast<int>(X52Button::Mode1)).has_value());
+    EXPECT_FALSE(LedForButton(static_cast<int>(X52Button::MfdFunction)).has_value());
+    EXPECT_FALSE(LedForButton(-1).has_value());
+    EXPECT_FALSE(LedForButton(kButtonCount).has_value());
+}
+
 } // namespace
 } // namespace x52

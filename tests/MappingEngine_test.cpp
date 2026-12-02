@@ -303,6 +303,11 @@ TEST(MappingEngineTest, SuppressesActionsWhenUiOpenOrClutchEngaged) {
     EXPECT_CALL(xp, CommandBegin(_)).Times(0);
     const auto suppressed = engine.HandleButtonEvent({0, true, 1, false});
     EXPECT_FALSE(suppressed.matched);
+
+    const auto suppressedClutch =
+        engine.HandleButtonEvent({static_cast<int>(X52Button::Clutch), true, 1, false});
+    EXPECT_FALSE(suppressedClutch.clutchStateChanged);
+    EXPECT_FALSE(engine.IsClutchEngaged());
 }
 
 TEST(MfdPresenterTest, FormatsDisplayAndDeduplicatesClockSync) {

@@ -2,7 +2,7 @@
 
 Linux X-Plane 12 plugin (`com.kyleross.x52plugin`) for the Saitek / Logitech G X52 Pro HOTAS.
 
-This plugin is intended as an adjunct to X-Plane's built-in axis and buttom mappings.  While mapping buttons directly in X-Plane is best, there are a number of situations where this plugin enables things that aren't possible directly in X-Plane.  Some examples include:
+This plugin is intended as an adjunct to X-Plane's built-in axis and button mappings. While mapping buttons directly in X-Plane is best, there are a number of situations where this plugin enables things that aren't possible directly in X-Plane. Some examples include:
 
 - Mapping buttons to particular X-Plane commands or datarefs
 - Mapping buttons to increment or decrement a DataRef
@@ -13,16 +13,25 @@ This plugin is intended as an adjunct to X-Plane's built-in axis and buttom mapp
 ## Features
 
 - **Mode & Pinky Shift Matrix:** Supports hardware modes `M1`, `M2`, `M3` (and `S1`, `S2`, `S3` with pinky trigger held) for button mapping.
-- **Per-Aircraft Mappings:** Automatically loads `mappings/<aircraft>.json` keyed by X-Plane's `sim/aircraft/view/acf_relative_path`, with a **Copy From...** workflow in the UI to clone mappings from another aircraft.
+- **Per-Aircraft Mappings:** Automatically loads `mappings/<aircraft>.json` keyed by X-Plane's `sim/aircraft/view/acf_relative_path`, with a **Copy From** workflow in the UI to clone mappings (and optionally MFD/LED settings) from another aircraft.
 - **5 Action Behaviors (Scalar & Indexed Array DataRefs):**
   - `command_once`: Trigger an X-Plane command once on press.
   - `command_hold`: Begin an X-Plane command on press and end on release.
   - `set_dataref`: Assign a value to a scalar or `dataref[index]` DataRef.
   - `adjust_dataref`: Increment/decrement a DataRef clamped to `[min, max]`.
   - `adjust_dataref_with_wrap`: Increment/decrement a DataRef wrapping between `min` and `max`.
+- **Command & DataRef Autocomplete:** Indexes X-Plane's `Commands.txt`, `DataRefs.txt`, live runtime-registered DataRefs (refreshed on aircraft load and `XPLM_MSG_DATAREFS_ADDED`), and live simulator/plugin/aircraft Commands queried asynchronously from X-Plane 12's Local Web API (`GET http://localhost:8086/api/v2/commands`, honoring `--web_server_port` and falling back gracefully to `Commands.txt` + free-text entry if disabled) for fast search in the configuration UI.
 - **Direct X-Plane Axes & Main POV 1:** Analog flight axes and Main POV 1 remain unintercepted so they stay mapped directly in X-Plane Joystick Settings.
-- **Multi-Function Display (MFD) & LEDs:** Displays active mode, pressed button description, and aircraft name on the 3x16 MFD; configures MFD brightness, Clock 1/2/3 + date sync (`system` or `simulator`), clutch safe mode (latched or momentary), single-color LEDs (`Fire`, `Throttle`: Off/On), and bi-color LEDs (`Fire A`, `Fire B`, `POV 2`, `Fire D`, `Fire E`, `Clutch`, `T1/T2`, `T3/T4`, `T5/T6`: Off/Red/Amber/Green).
-- **X-52 Config Browser Window:** Native X-Plane SDK 4.4.0 (`XPLM440`) CEF UI with live hardware LED/MFD preview and explicit **Save** / **Discard** (hardware reverts on Discard or window close). Simulator mapping execution is suppressed while the configuration window is visible.
+- **Multi-Function Display (MFD) & Clutch:** Displays active mode, pressed button description, and aircraft name on the 3x16 MFD; configures per-aircraft MFD brightness (`0`–`128`), global Clock 1/2/3 + date sync (`system` UTC or `simulator` Zulu), and global clutch safe mode (momentary or latched, previewing button descriptions on the MFD without firing into X-Plane).
+- **Static & DataRef-Driven LEDs:** Configures per-aircraft LED brightness (`0`–`128`) and default colors for single-color LEDs (`Fire`, `Throttle`: Off/On) and bi-color LEDs (`Fire A`, `Fire B`, `POV 2`, `Fire D`, `Fire E`, `Clutch`, `T1/T2`, `T3/T4`, `T5/T6`: Off/Red/Amber/Green). Each LED also supports ordered DataRef rules evaluated top-to-bottom at 20 Hz (first match wins, falling back to the default color) with scalar or `dataref[index]` targets, comparison operators (`==`, `!=`, `>`, `>=`, `<`, `<=`), optional mode filtering (`M1`/`M2`/`M3`), and optional 2 Hz software blinking.
+- **X-52 Config Browser Window:** Native X-Plane SDK 4.4.0 (`XPLM440`) CEF UI with per-tab button press handling (selects or creates a mapping row on the **Buttons** tab, selects and identifies the associated LED on the **LEDs** tab, and ignores button presses on the **MFD** tab), live hardware MFD/LED preview, rapid LED identification blinking (~5.5 Hz) while configuring an LED, live DataRef value readouts on LED rules, and explicit **Save** / **Discard** (hardware reverts on Discard or window close). Plugin mapping and clutch execution are suppressed while the configuration window is visible.
+- **Clean Hardware Shutdown:** On plugin disable or X-Plane exit, flushes pending USB writes, turns off the MFD backlight, LED brightness, all addressable LEDs, and shift/blink indicators, and restores the centered power-up MFD text (`X52 Professional` / `Space/Flight` / `H.O.T.A.S.`).
+
+## Usage
+
+Open the configuration window from X-Plane's menu bar via **Plugins → X-52 Config**, or bind the command `com/kyleross/x52plugin/toggle_config` to a key or button.
+
+Because X-Plane also reads standard HID joystick buttons from the X52 Pro simultaneously, set any button you map through `x52-plugin` to **Do Nothing** in X-Plane's Joystick Settings so X-Plane does not trigger duplicate actions. Keep all analog axes and **Main POV 1** mapped in X-Plane as normal.
 
 ## Requirements
 
@@ -30,10 +39,6 @@ This plugin is intended as an adjunct to X-Plane's built-in axis and buttom mapp
 - **Simulator:** X-Plane 12.4.4+ (SDK 4.4.0 / `XPLM440`)
 - **Runtime Libraries:** `libusb-1.0-0`, `libudev1` (installed by default on desktop Ubuntu; checked by `install.sh`)
 - **Hardware:** Logitech G / Saitek X52 Pro (`06a3:0762`)
-
-## X-Plane Joystick Configuration Note
-
-Because X-Plane also reads standard HID joystick buttons from the X52 Pro simultaneously, **unbind buttons in X-Plane's Joystick Settings** that you map through `x52-plugin` so X-Plane does not trigger duplicate actions. Keep all analog axes and **Main POV 1** mapped in X-Plane as normal.
 
 ## Installation & Removal
 

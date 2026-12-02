@@ -89,6 +89,8 @@ add_library(x52_core STATIC
     src/aircraft/ConfigRepository.h
     src/catalog/SimulatorCatalog.cpp
     src/catalog/SimulatorCatalog.h
+    src/catalog/WebApiCommandFetcher.cpp
+    src/catalog/WebApiCommandFetcher.h
     src/engine/ClutchController.cpp
     src/engine/ClutchController.h
     src/engine/DataRefUtils.h

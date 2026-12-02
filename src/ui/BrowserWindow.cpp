@@ -160,6 +160,9 @@ void BrowserWindow::NotifyButtonEvent(const X52ButtonEvent& event) {
         {"shifted", event.shifted},
         {"modifier", IsModifierButton(event.button)},
     };
+    if (const auto led = LedForButton(event.button); led.has_value()) {
+        payload["led"] = LedKeyName(*led);
+    }
     InjectJsonCall("x52OnEvent", payload.dump());
 }
 

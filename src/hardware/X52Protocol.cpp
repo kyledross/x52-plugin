@@ -219,6 +219,39 @@ bool IsModifierButton(int buttonId) {
            buttonId == static_cast<int>(X52Button::Clutch);
 }
 
+std::optional<X52LedId> LedForButton(int buttonId) {
+    switch (buttonId) {
+    case static_cast<int>(X52Button::Fire):
+        return X52LedId::Fire;
+    case static_cast<int>(X52Button::A):
+        return X52LedId::FireA;
+    case static_cast<int>(X52Button::B):
+        return X52LedId::FireB;
+    case static_cast<int>(X52Button::D):
+        return X52LedId::FireD;
+    case static_cast<int>(X52Button::E):
+        return X52LedId::FireE;
+    case static_cast<int>(X52Button::T1):
+    case static_cast<int>(X52Button::T2):
+        return X52LedId::T1T2;
+    case static_cast<int>(X52Button::T3):
+    case static_cast<int>(X52Button::T4):
+        return X52LedId::T3T4;
+    case static_cast<int>(X52Button::T5):
+    case static_cast<int>(X52Button::T6):
+        return X52LedId::T5T6;
+    case static_cast<int>(X52Button::Pov2N):
+    case static_cast<int>(X52Button::Pov2E):
+    case static_cast<int>(X52Button::Pov2S):
+    case static_cast<int>(X52Button::Pov2W):
+        return X52LedId::Pov2;
+    case static_cast<int>(X52Button::Clutch):
+        return X52LedId::Clutch;
+    default:
+        return std::nullopt;
+    }
+}
+
 std::vector<X52ControlTransfer> BuildLedTransfers(X52LedId led, X52LedColor color) {
     const auto idx = static_cast<std::size_t>(led);
     if (idx >= kLedChannels.size()) {

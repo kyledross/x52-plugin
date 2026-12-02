@@ -373,11 +373,15 @@ nlohmann::json BrowserBridge::BuildSavedAircraftJson() const {
 nlohmann::json BrowserBridge::BuildButtonMetadataJson() {
     nlohmann::json arr = nlohmann::json::array();
     for (int i = 0; i < kButtonCount; ++i) {
-        arr.push_back({
+        nlohmann::json entry = {
             {"id", i},
             {"name", ButtonName(i)},
             {"modifier", IsModifierButton(i)},
-        });
+        };
+        if (const auto led = LedForButton(i); led.has_value()) {
+            entry["led"] = LedKeyName(*led);
+        }
+        arr.push_back(std::move(entry));
     }
     return arr;
 }

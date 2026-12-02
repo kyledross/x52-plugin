@@ -41,6 +41,7 @@ body {
   flex-direction: column;
   height: 100vh;
   font-size: 13px;
+  cursor: default;
 }
 
 .hidden {
@@ -262,6 +263,14 @@ select {
   border-radius: 4px;
   padding: 5px 6px;
   font-size: 12px;
+}
+
+/* Use the standard arrow cursor instead of the low-contrast I-beam on dark backgrounds. */
+input[type="text"]:not(:disabled),
+input[type="number"]:not(:disabled),
+textarea:not(:disabled) {
+  caret-color: var(--text);
+  cursor: default;
 }
 
 input:disabled,
