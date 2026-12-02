@@ -1,0 +1,15 @@
+# Local build products and caches
+/build/
+/docker-build/
+/docker-output/
+/_deps/
+/Testing/
+/.cache/
+/compile_commands.json
+/CMakeCache.txt
+/CMakeFiles/
+
+# Local transient output
+/.output.txt
+/.agents/
+/.gemini/

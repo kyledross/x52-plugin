@@ -1,0 +1,73 @@
+/*
+ * Copyright 2026 Kyle D. Ross
+ *
+ * Licensed under the Apache License, Version 2.0 (the "License");
+ * you may not use this file except in compliance with the License.
+ * You may obtain a copy of the License at
+ *
+ *     http://www.apache.org/licenses/LICENSE-2.0
+ *
+ * Unless required by applicable law or agreed to in writing, software
+ * distributed under the License is distributed on an "AS IS" BASIS,
+ * WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+ * See the License for the specific language governing permissions and
+ * limitations under the License.
+ */
+
+#pragma once
+
+#include "aircraft/AircraftConfig.h"
+#include "aircraft/ConfigRepository.h"
+#include "catalog/SimulatorCatalog.h"
+#include "engine/MappingEngine.h"
+#include "engine/MfdPresenter.h"
+#include "hardware/IX52Device.h"
+#include "xplane/IXPlaneApi.h"
+
+#include <string>
+#include <string_view>
+
+namespace x52::ui {
+
+/**
+ * @brief Pure JSON RPC bridge connecting the CEF browser frontend to the
+ *        plugin's repository, catalog, mapping engine, and MFD/LED presenter.
+ */
+class BrowserBridge {
+public:
+    BrowserBridge(IX52Device& device,
+                  aircraft::ConfigRepository& repository,
+                  engine::MappingEngine& engine,
+                  engine::MfdPresenter& presenter,
+                  catalog::SimulatorCatalog& catalog,
+                  xp::IXPlaneApi& xplane,
+                  aircraft::GlobalSettings& globalSettings);
+
+    std::string HandleGetInitialState() const;
+    std::string HandleSearchCommands(std::string_view jsonStr) const;
+    std::string HandleSearchDataRefs(std::string_view jsonStr) const;
+    std::string HandlePreviewHardware(std::string_view jsonStr);
+    std::string HandleCopyFromAircraft(std::string_view jsonStr) const;
+    std::string HandleSaveConfig(std::string_view jsonStr);
+    std::string HandleDiscardConfig();
+
+    void RestoreSavedHardware();
+
+    std::string BuildStatusEventJson() const;
+    std::string BuildAircraftChangedEventJson() const;
+
+private:
+    nlohmann::json BuildSavedAircraftJson() const;
+    static nlohmann::json BuildButtonMetadataJson();
+    static nlohmann::json BuildLedMetadataJson();
+
+    IX52Device& m_device;
+    aircraft::ConfigRepository& m_repository;
+    engine::MappingEngine& m_engine;
+    engine::MfdPresenter& m_presenter;
+    catalog::SimulatorCatalog& m_catalog;
+    xp::IXPlaneApi& m_xplane;
+    aircraft::GlobalSettings& m_globalSettings;
+};
+
+} // namespace x52::ui

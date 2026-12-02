@@ -1,0 +1,354 @@
+/*
+ * Copyright 2026 Kyle D. Ross
+ *
+ * Licensed under the Apache License, Version 2.0 (the "License");
+ * you may not use this file except in compliance with the License.
+ * You may obtain a copy of the License at
+ *
+ *     http://www.apache.org/licenses/LICENSE-2.0
+ *
+ * Unless required by applicable law or agreed to in writing, software
+ * distributed under the License is distributed on an "AS IS" BASIS,
+ * WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+ * See the License for the specific language governing permissions and
+ * limitations under the License.
+ */
+
+#include "aircraft/AircraftDetector.h"
+#include "aircraft/ConfigRepository.h"
+#include "catalog/SimulatorCatalog.h"
+#include "engine/MappingEngine.h"
+#include "engine/MfdPresenter.h"
+#include "hardware/X52Device.h"
+#include "ui/BrowserBridge.h"
+#include "ui/BrowserWindow.h"
+#include "xplane/XPlaneApiImpl.h"
+
+#include <XPLMMenus.h>
+#include <XPLMPlugin.h>
+#include <XPLMProcessing.h>
+#include <XPLMUtilities.h>
+
+#include <cstring>
+#include <ctime>
+#include <filesystem>
+#include <memory>
+#include <string>
+
+namespace {
+
+std::unique_ptr<x52::xp::XPlaneApiImpl> gXPlane;
+std::unique_ptr<x52::X52Device> gDevice;
+std::unique_ptr<x52::aircraft::ConfigRepository> gRepository;
+std::unique_ptr<x52::aircraft::AircraftDetector> gDetector;
+std::unique_ptr<x52::engine::MappingEngine> gEngine;
+std::unique_ptr<x52::engine::MfdPresenter> gPresenter;
+std::unique_ptr<x52::catalog::SimulatorCatalog> gCatalog;
+std::unique_ptr<x52::ui::BrowserBridge> gBridge;
+std::unique_ptr<x52::ui::BrowserWindow> gBrowserWindow;
+
+x52::aircraft::GlobalSettings gGlobalSettings;
+std::string gLastActionDesc = "Ready";
+
+XPLMCommandRef gToggleConfigCmd = nullptr;
+XPLMFlightLoopID gFlightLoopId = nullptr;
+
+bool gPrevConnected = false;
+int gPrevMode = 1;
+bool gPrevShifted = false;
+bool gPrevClutch = false;
+bool gPrevUiVisible = false;
+int gLastAircraftPollFrame = -100;
+
+std::filesystem::path ResolvePluginRoot() {
+    char pluginFilePath[1024] = {};
+    XPLMGetPluginInfo(XPLMGetMyID(), nullptr, pluginFilePath, nullptr, nullptr);
+    // Plugin binary resides in <plugin_root>/lin_x64/x52-plugin.xpl
+    return std::filesystem::path(pluginFilePath).parent_path().parent_path();
+}
+
+void LoadSimulatorCatalog() {
+    if (!gCatalog || !gXPlane) {
+        return;
+    }
+    const std::filesystem::path xpRoot(gXPlane->GetSystemPath());
+    const std::filesystem::path pluginsDir = xpRoot / "Resources" / "plugins";
+    gCatalog->LoadCommandsFile(pluginsDir / "Commands.txt");
+    gCatalog->LoadDataRefsFile(pluginsDir / "DataRefs.txt");
+    gCatalog->MergeLiveDataRefs(gXPlane->EnumerateLiveDataRefs());
+    gXPlane->LogInfo("Catalog indexed " + std::to_string(gCatalog->CommandCount()) +
+                     " commands and " + std::to_string(gCatalog->DataRefCount()) + " datarefs");
+}
+
+void RefreshMfdDisplay() {
+    if (!gDevice || !gEngine || !gPresenter) {
+        return;
+    }
+    gPresenter->UpdateDisplay(
+        gDevice->CurrentMode(),
+        gDevice->IsPinkyShifted(),
+        gEngine->IsClutchEngaged(),
+        gEngine->ActiveAircraftConfig().aircraftName,
+        gLastActionDesc);
+}
+
+void ApplyLoadedAircraft(const x52::aircraft::AircraftIdentity& identity) {
+    if (!gRepository || !gEngine || !gPresenter || !gXPlane) {
+        return;
+    }
+
+    if (identity.relativePath.empty()) {
+        x52::aircraft::AircraftConfig emptyCfg;
+        gEngine->SetAircraftConfig(std::move(emptyCfg));
+        gLastActionDesc = "No Aircraft";
+        if (gBrowserWindow) {
+            gBrowserWindow->NotifyAircraftChanged();
+        }
+        RefreshMfdDisplay();
+        return;
+    }
+
+    x52::aircraft::AircraftConfig cfg =
+        gRepository->LoadOrCreateAircraft(identity.relativePath, identity.uiName);
+    gXPlane->LogInfo("Loaded mappings for aircraft: " + cfg.aircraftName +
+                     " (" + std::to_string(cfg.mappings.size()) + " mappings)");
+    gPresenter->ApplyAircraftLighting(cfg);
+    gEngine->SetAircraftConfig(std::move(cfg));
+    gLastActionDesc = "Ready";
+    if (gBrowserWindow) {
+        gBrowserWindow->NotifyAircraftChanged();
+    }
+    RefreshMfdDisplay();
+}
+
+void PollAircraftIfNeeded(int counter, bool force) {
+    if (!gDetector) {
+        return;
+    }
+    if (!force && (counter - gLastAircraftPollFrame) < 20 && counter >= gLastAircraftPollFrame) {
+        return;
+    }
+    gLastAircraftPollFrame = counter;
+    if (const auto changed = gDetector->Poll()) {
+        ApplyLoadedAircraft(*changed);
+    }
+}
+
+int ToggleConfigCommandHandler(XPLMCommandRef /*inCommand*/,
+                               XPLMCommandPhase inPhase,
+                               void* /*inRefcon*/) {
+    if (inPhase == xplm_CommandBegin && gBrowserWindow) {
+        gBrowserWindow->Toggle();
+    }
+    return 0;
+}
+
+float FlightLoopCallback(float /*inElapsedSinceLastCall*/,
+                         float /*inElapsedTimeSinceLastFlightLoop*/,
+                         int inCounter,
+                         void* /*inRefcon*/) {
+    if (!gDevice || !gEngine || !gPresenter || !gXPlane) {
+        return -1.0f;
+    }
+
+    PollAircraftIfNeeded(inCounter, false);
+
+    const bool uiVisible = gBrowserWindow && gBrowserWindow->IsVisible();
+    if (gPrevUiVisible && !uiVisible && gBridge) {
+        // Restore saved MFD/LED state if the user closed the window via the title-bar button.
+        gBridge->RestoreSavedHardware();
+    }
+    gPrevUiVisible = uiVisible;
+    gEngine->SetUiSuppressed(uiVisible);
+
+    const bool connected = gDevice->IsConnected();
+    const bool justConnected = connected && !gPrevConnected;
+    const bool justDisconnected = !connected && gPrevConnected;
+
+    if (justDisconnected) {
+        gEngine->ReleaseAllHeldCommands();
+    }
+
+    const int mode = gDevice->CurrentMode();
+    const bool shifted = gDevice->IsPinkyShifted();
+    bool stateChanged = (connected != gPrevConnected || mode != gPrevMode || shifted != gPrevShifted);
+
+    if (justConnected && !uiVisible) {
+        gPresenter->ApplyAircraftLighting(gEngine->ActiveAircraftConfig());
+    }
+
+    if (connected) {
+        gPresenter->SyncClockAndDate(gGlobalSettings, *gXPlane, std::time(nullptr), justConnected);
+    }
+
+    const auto events = gDevice->DrainEvents();
+    bool needMfdRefresh = justConnected;
+
+    for (const auto& ev : events) {
+        if (uiVisible && gBrowserWindow) {
+            gBrowserWindow->NotifyButtonEvent(ev);
+        }
+
+        const auto action = gEngine->HandleButtonEvent(ev);
+        if (action.clutchStateChanged) {
+            stateChanged = true;
+            needMfdRefresh = true;
+        }
+        if (ev.pressed && !action.mfdDescription.empty()) {
+            gLastActionDesc = action.mfdDescription;
+            needMfdRefresh = true;
+        }
+    }
+
+    const bool clutchEngaged = gEngine->IsClutchEngaged();
+    if (clutchEngaged != gPrevClutch) {
+        stateChanged = true;
+        needMfdRefresh = true;
+    }
+
+    if (stateChanged) {
+        gPrevConnected = connected;
+        gPrevMode = mode;
+        gPrevShifted = shifted;
+        gPrevClutch = clutchEngaged;
+        needMfdRefresh = true;
+
+        if (gBrowserWindow) {
+            gBrowserWindow->NotifyStatusChanged();
+        }
+    }
+
+    if (needMfdRefresh) {
+        RefreshMfdDisplay();
+    }
+
+    return -1.0f;
+}
+
+} // namespace
+
+PLUGIN_API int XPluginStart(char* outName, char* outSig, char* outDesc) {
+    std::strcpy(outName, "X52 Pro Config");
+    std::strcpy(outSig, "com.kyleross.x52plugin");
+    std::strcpy(outDesc, "Logitech G Saitek X52 Pro HOTAS integration for X-Plane 12.");
+
+    XPLMEnableFeature("XPLM_USE_NATIVE_PATHS", 1);
+
+    const std::filesystem::path pluginRoot = ResolvePluginRoot();
+
+    gXPlane = std::make_unique<x52::xp::XPlaneApiImpl>();
+    gDevice = std::make_unique<x52::X52Device>();
+    gRepository = std::make_unique<x52::aircraft::ConfigRepository>(pluginRoot);
+    gDetector = std::make_unique<x52::aircraft::AircraftDetector>(*gXPlane);
+    gEngine = std::make_unique<x52::engine::MappingEngine>(*gXPlane);
+    gPresenter = std::make_unique<x52::engine::MfdPresenter>(*gDevice);
+    gCatalog = std::make_unique<x52::catalog::SimulatorCatalog>();
+
+    gGlobalSettings = gRepository->LoadGlobalSettings();
+    gEngine->SetGlobalSettings(gGlobalSettings);
+    LoadSimulatorCatalog();
+
+    gBridge = std::make_unique<x52::ui::BrowserBridge>(
+        *gDevice, *gRepository, *gEngine, *gPresenter, *gCatalog, *gXPlane, gGlobalSettings);
+    gBrowserWindow = std::make_unique<x52::ui::BrowserWindow>(
+        (pluginRoot / "ui" / "index.html").string(), *gBridge);
+
+    gToggleConfigCmd = XPLMCreateCommand("com/kyleross/x52plugin/toggle_config",
+                                         "Toggle X-52 Config window");
+    if (gToggleConfigCmd) {
+        XPLMRegisterCommandHandler(gToggleConfigCmd, ToggleConfigCommandHandler, 1, nullptr);
+        const XPLMMenuID rootMenu = XPLMFindPluginsMenu();
+        if (rootMenu) {
+            XPLMAppendMenuItemWithCommand(rootMenu, "X-52 Config", gToggleConfigCmd);
+        }
+    }
+
+    XPLMCreateFlightLoop_t flParams{};
+    flParams.structSize = sizeof(XPLMCreateFlightLoop_t);
+    flParams.phase = xplm_FlightLoop_Phase_BeforeFlightModel;
+    flParams.callbackFunc = FlightLoopCallback;
+    flParams.refcon = nullptr;
+    gFlightLoopId = XPLMCreateFlightLoop(&flParams);
+
+    return 1;
+}
+
+PLUGIN_API void XPluginStop(void) {
+    if (gFlightLoopId) {
+        XPLMDestroyFlightLoop(gFlightLoopId);
+        gFlightLoopId = nullptr;
+    }
+    if (gEngine) {
+        gEngine->ReleaseAllHeldCommands();
+    }
+    if (gBrowserWindow) {
+        gBrowserWindow->Destroy();
+        gBrowserWindow.reset();
+    }
+    if (gToggleConfigCmd) {
+        XPLMUnregisterCommandHandler(gToggleConfigCmd, ToggleConfigCommandHandler, 1, nullptr);
+        gToggleConfigCmd = nullptr;
+    }
+    if (gDevice) {
+        gDevice->Stop();
+        gDevice.reset();
+    }
+    gBridge.reset();
+    gCatalog.reset();
+    gPresenter.reset();
+    gEngine.reset();
+    gDetector.reset();
+    gRepository.reset();
+    gXPlane.reset();
+}
+
+PLUGIN_API int XPluginEnable(void) {
+    if (gDevice) {
+        gDevice->Start();
+    }
+    if (gDetector) {
+        gDetector->Reset();
+        PollAircraftIfNeeded(0, true);
+    }
+    if (gFlightLoopId) {
+        XPLMScheduleFlightLoop(gFlightLoopId, -1.0f, 1);
+    }
+    return 1;
+}
+
+PLUGIN_API void XPluginDisable(void) {
+    if (gFlightLoopId) {
+        XPLMScheduleFlightLoop(gFlightLoopId, 0.0f, 0);
+    }
+    if (gEngine) {
+        gEngine->ReleaseAllHeldCommands();
+    }
+    if (gBrowserWindow) {
+        gBrowserWindow->Hide();
+    }
+    if (gDevice) {
+        gDevice->Stop();
+    }
+}
+
+PLUGIN_API void XPluginReceiveMessage(XPLMPluginID /*inFromWho*/,
+                                      int inMessage,
+                                      void* inParam) {
+    if (inMessage == XPLM_MSG_PLANE_LOADED && inParam == nullptr) {
+        if (gCatalog && gXPlane) {
+            gCatalog->MergeLiveDataRefs(gXPlane->EnumerateLiveDataRefs());
+        }
+        if (gDetector) {
+            gDetector->Reset();
+            PollAircraftIfNeeded(0, true);
+        }
+    } else if (inMessage == XPLM_MSG_PLANE_UNLOADED && inParam == nullptr) {
+        if (gEngine) {
+            gEngine->ReleaseAllHeldCommands();
+        }
+    } else if (inMessage == XPLM_MSG_DATAREFS_ADDED) {
+        if (gCatalog && gXPlane) {
+            gCatalog->MergeLiveDataRefs(gXPlane->EnumerateLiveDataRefs());
+        }
+    }
+}

@@ -1,0 +1,293 @@
+/*
+ * Copyright 2026 Kyle D. Ross
+ *
+ * Licensed under the Apache License, Version 2.0 (the "License");
+ * you may not use this file except in compliance with the License.
+ * You may obtain a copy of the License at
+ *
+ *     http://www.apache.org/licenses/LICENSE-2.0
+ *
+ * Unless required by applicable law or agreed to in writing, software
+ * distributed under the License is distributed on an "AS IS" BASIS,
+ * WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+ * See the License for the specific language governing permissions and
+ * limitations under the License.
+ */
+
+#include "aircraft/AircraftConfig.h"
+
+#include <algorithm>
+
+namespace x52::aircraft {
+
+namespace {
+
+std::optional<double> ReadOptionalDouble(const nlohmann::json& j, const char* key) {
+    if (!j.contains(key) || j[key].is_null()) {
+        return std::nullopt;
+    }
+    if (j[key].is_number()) {
+        return j[key].get<double>();
+    }
+    return std::nullopt;
+}
+
+X52LedColor SanitizeLedColor(X52LedId led, X52LedColor color) {
+    if (IsSingleColorLed(led)) {
+        return (color == X52LedColor::Off) ? X52LedColor::Off : X52LedColor::On;
+    }
+    if (color == X52LedColor::On) {
+        return X52LedColor::Green;
+    }
+    return color;
+}
+
+} // namespace
+
+std::string_view MappingBehaviorName(MappingBehavior behavior) {
+    switch (behavior) {
+    case MappingBehavior::CommandOnce:       return "command_once";
+    case MappingBehavior::CommandHold:       return "command_hold";
+    case MappingBehavior::SetDataRef:        return "set_dataref";
+    case MappingBehavior::AdjustDataRef:     return "adjust_dataref";
+    case MappingBehavior::AdjustDataRefWrap: return "adjust_dataref_with_wrap";
+    }
+    return "command_once";
+}
+
+bool ParseMappingBehavior(std::string_view name, MappingBehavior& outBehavior) {
+    if (name == "command_once" || name == "command") {
+        outBehavior = MappingBehavior::CommandOnce;
+        return true;
+    }
+    if (name == "command_hold") {
+        outBehavior = MappingBehavior::CommandHold;
+        return true;
+    }
+    if (name == "set_dataref") {
+        outBehavior = MappingBehavior::SetDataRef;
+        return true;
+    }
+    if (name == "adjust_dataref") {
+        outBehavior = MappingBehavior::AdjustDataRef;
+        return true;
+    }
+    if (name == "adjust_dataref_with_wrap") {
+        outBehavior = MappingBehavior::AdjustDataRefWrap;
+        return true;
+    }
+    return false;
+}
+
+nlohmann::json ButtonMapping::ToJson() const {
+    return nlohmann::json{
+        {"button", button},
+        {"mode", mode},
+        {"shifted", shifted},
+        {"description", description},
+        {"type", MappingBehaviorName(type)},
+        {"target", target},
+        {"value", value.has_value() ? nlohmann::json(*value) : nlohmann::json(nullptr)},
+        {"min", min.has_value() ? nlohmann::json(*min) : nlohmann::json(nullptr)},
+        {"max", max.has_value() ? nlohmann::json(*max) : nlohmann::json(nullptr)},
+    };
+}
+
+ButtonMapping ButtonMapping::FromJson(const nlohmann::json& j) {
+    ButtonMapping m;
+    m.button = std::clamp(j.value("button", 0), 0, kButtonCount - 1);
+    m.mode = std::clamp(j.value("mode", 1), 1, 3);
+    m.shifted = j.value("shifted", false);
+    m.description = j.value("description", std::string{});
+    MappingBehavior parsedType = MappingBehavior::CommandOnce;
+    if (j.contains("type") && j["type"].is_string()) {
+        ParseMappingBehavior(j["type"].get<std::string>(), parsedType);
+    }
+    m.type = parsedType;
+    m.target = j.value("target", std::string{});
+    m.value = ReadOptionalDouble(j, "value");
+    m.min = ReadOptionalDouble(j, "min");
+    m.max = ReadOptionalDouble(j, "max");
+    return m;
+}
+
+std::array<X52LedColor, kLedCount> AircraftConfig::DefaultLedColors() {
+    return {
+        X52LedColor::On,    // Fire
+        X52LedColor::Green, // FireA
+        X52LedColor::Green, // FireB
+        X52LedColor::Green, // Pov2
+        X52LedColor::Green, // FireD
+        X52LedColor::Green, // FireE
+        X52LedColor::Green, // Clutch
+        X52LedColor::On,    // Throttle
+        X52LedColor::Green, // T1T2
+        X52LedColor::Green, // T3T4
+        X52LedColor::Green, // T5T6
+    };
+}
+
+const ButtonMapping* AircraftConfig::FindMapping(int button, int mode, bool shifted) const {
+    for (const auto& entry : mappings) {
+        if (entry.button == button && entry.mode == mode && entry.shifted == shifted) {
+            return &entry;
+        }
+    }
+    return nullptr;
+}
+
+nlohmann::json AircraftConfig::ToJson() const {
+    nlohmann::json ledStates = nlohmann::json::object();
+    for (std::size_t i = 0; i < kLedCount; ++i) {
+        const auto ledId = static_cast<X52LedId>(i);
+        ledStates[std::string(LedKeyName(ledId))] = LedColorName(SanitizeLedColor(ledId, leds[i]));
+    }
+
+    nlohmann::json mappingList = nlohmann::json::array();
+    for (const auto& m : mappings) {
+        mappingList.push_back(m.ToJson());
+    }
+
+    return nlohmann::json{
+        {"schema_version", schemaVersion},
+        {"aircraft_relative_path", aircraftRelativePath},
+        {"aircraft_name", aircraftName},
+        {"mfd", {{"brightness", mfdBrightness}}},
+        {"leds", {{"brightness", ledBrightness}, {"states", ledStates}}},
+        {"mappings", mappingList},
+    };
+}
+
+AircraftConfig AircraftConfig::FromJson(const nlohmann::json& j) {
+    AircraftConfig cfg;
+    cfg.schemaVersion = j.value("schema_version", kConfigSchemaVersion);
+    cfg.aircraftRelativePath = j.value("aircraft_relative_path", std::string{});
+    cfg.aircraftName = j.value("aircraft_name", std::string{});
+
+    if (j.contains("mfd") && j["mfd"].is_object()) {
+        const int bri = j["mfd"].value("brightness", 100);
+        cfg.mfdBrightness = static_cast<uint8_t>(std::clamp(bri, 0, static_cast<int>(kMaxBrightness)));
+    }
+
+    if (j.contains("leds") && j["leds"].is_object()) {
+        const auto& ledsObj = j["leds"];
+        const int bri = ledsObj.value("brightness", 100);
+        cfg.ledBrightness = static_cast<uint8_t>(std::clamp(bri, 0, static_cast<int>(kMaxBrightness)));
+
+        if (ledsObj.contains("states") && ledsObj["states"].is_object()) {
+            for (std::size_t i = 0; i < kLedCount; ++i) {
+                const auto ledId = static_cast<X52LedId>(i);
+                const std::string key(LedKeyName(ledId));
+                if (ledsObj["states"].contains(key) && ledsObj["states"][key].is_string()) {
+                    X52LedColor color = cfg.leds[i];
+                    if (ParseLedColorName(ledsObj["states"][key].get<std::string>(), color)) {
+                        cfg.leds[i] = SanitizeLedColor(ledId, color);
+                    }
+                }
+            }
+        }
+    }
+
+    if (j.contains("mappings") && j["mappings"].is_array()) {
+        for (const auto& item : j["mappings"]) {
+            if (item.is_object()) {
+                cfg.mappings.push_back(ButtonMapping::FromJson(item));
+            }
+        }
+    }
+
+    return cfg;
+}
+
+std::string_view ClockSourceName(ClockSource source) {
+    switch (source) {
+    case ClockSource::System:    return "system";
+    case ClockSource::Simulator: return "simulator";
+    }
+    return "system";
+}
+
+bool ParseClockSource(std::string_view name, ClockSource& outSource) {
+    if (name == "system" || name == "System") {
+        outSource = ClockSource::System;
+        return true;
+    }
+    if (name == "simulator" || name == "Simulator") {
+        outSource = ClockSource::Simulator;
+        return true;
+    }
+    return false;
+}
+
+std::string_view DateFormatName(X52DateFormat fmt) {
+    switch (fmt) {
+    case X52DateFormat::DDMMYY: return "DDMMYY";
+    case X52DateFormat::MMDDYY: return "MMDDYY";
+    case X52DateFormat::YYMMDD: return "YYMMDD";
+    }
+    return "MMDDYY";
+}
+
+bool ParseDateFormatName(std::string_view name, X52DateFormat& outFmt) {
+    if (name == "DDMMYY" || name == "DD-MM-YY") {
+        outFmt = X52DateFormat::DDMMYY;
+        return true;
+    }
+    if (name == "MMDDYY" || name == "MM-DD-YY") {
+        outFmt = X52DateFormat::MMDDYY;
+        return true;
+    }
+    if (name == "YYMMDD" || name == "YY-MM-DD") {
+        outFmt = X52DateFormat::YYMMDD;
+        return true;
+    }
+    return false;
+}
+
+nlohmann::json GlobalSettings::ToJson() const {
+    return nlohmann::json{
+        {"schema_version", schemaVersion},
+        {"clutch", {
+            {"enabled", clutchEnabled},
+            {"latched", clutchLatched},
+        }},
+        {"clock", {
+            {"source", ClockSourceName(clockSource)},
+            {"clock1_24h", clock1Is24h},
+            {"clock2_offset_minutes", clock2OffsetMinutes},
+            {"clock2_24h", clock2Is24h},
+            {"clock3_offset_minutes", clock3OffsetMinutes},
+            {"clock3_24h", clock3Is24h},
+            {"date_format", DateFormatName(dateFormat)},
+        }},
+    };
+}
+
+GlobalSettings GlobalSettings::FromJson(const nlohmann::json& j) {
+    GlobalSettings s;
+    s.schemaVersion = j.value("schema_version", kConfigSchemaVersion);
+
+    if (j.contains("clutch") && j["clutch"].is_object()) {
+        s.clutchEnabled = j["clutch"].value("enabled", true);
+        s.clutchLatched = j["clutch"].value("latched", false);
+    }
+
+    if (j.contains("clock") && j["clock"].is_object()) {
+        const auto& c = j["clock"];
+        if (c.contains("source") && c["source"].is_string()) {
+            ParseClockSource(c["source"].get<std::string>(), s.clockSource);
+        }
+        s.clock1Is24h = c.value("clock1_24h", true);
+        s.clock2OffsetMinutes = std::clamp(c.value("clock2_offset_minutes", 0), -1440, 1440);
+        s.clock2Is24h = c.value("clock2_24h", true);
+        s.clock3OffsetMinutes = std::clamp(c.value("clock3_offset_minutes", 0), -1440, 1440);
+        s.clock3Is24h = c.value("clock3_24h", true);
+        if (c.contains("date_format") && c["date_format"].is_string()) {
+            ParseDateFormatName(c["date_format"].get<std::string>(), s.dateFormat);
+        }
+    }
+
+    return s;
+}
+
+} // namespace x52::aircraft

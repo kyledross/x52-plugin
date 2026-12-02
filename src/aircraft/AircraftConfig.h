@@ -1,0 +1,118 @@
+/*
+ * Copyright 2026 Kyle D. Ross
+ *
+ * Licensed under the Apache License, Version 2.0 (the "License");
+ * you may not use this file except in compliance with the License.
+ * You may obtain a copy of the License at
+ *
+ *     http://www.apache.org/licenses/LICENSE-2.0
+ *
+ * Unless required by applicable law or agreed to in writing, software
+ * distributed under the License is distributed on an "AS IS" BASIS,
+ * WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+ * See the License for the specific language governing permissions and
+ * limitations under the License.
+ */
+
+#pragma once
+
+#include "hardware/X52Protocol.h"
+
+#include <nlohmann/json.hpp>
+
+#include <array>
+#include <cstdint>
+#include <optional>
+#include <string>
+#include <string_view>
+#include <vector>
+
+namespace x52::aircraft {
+
+inline constexpr int kConfigSchemaVersion = 1;
+
+/**
+ * @brief Supported action behaviors for a mapped button.
+ */
+enum class MappingBehavior : uint8_t {
+    CommandOnce = 0,
+    CommandHold,
+    SetDataRef,
+    AdjustDataRef,
+    AdjustDataRefWrap
+};
+
+std::string_view MappingBehaviorName(MappingBehavior behavior);
+bool ParseMappingBehavior(std::string_view name, MappingBehavior& outBehavior);
+
+/**
+ * @brief Single entry in an aircraft's (button, mode, shifted) mapping matrix.
+ */
+struct ButtonMapping {
+    int button = 0;
+    int mode = 1;
+    bool shifted = false;
+    std::string description;
+    MappingBehavior type = MappingBehavior::CommandOnce;
+    std::string target;
+    std::optional<double> value;
+    std::optional<double> min;
+    std::optional<double> max;
+
+    nlohmann::json ToJson() const;
+    static ButtonMapping FromJson(const nlohmann::json& j);
+};
+
+/**
+ * @brief Per-aircraft configuration stored in mappings/<id>.json.
+ */
+struct AircraftConfig {
+    int schemaVersion = kConfigSchemaVersion;
+    std::string aircraftRelativePath;
+    std::string aircraftName;
+    uint8_t mfdBrightness = 100;
+    uint8_t ledBrightness = 100;
+    std::array<X52LedColor, kLedCount> leds = DefaultLedColors();
+    std::vector<ButtonMapping> mappings;
+
+    static std::array<X52LedColor, kLedCount> DefaultLedColors();
+
+    const ButtonMapping* FindMapping(int button, int mode, bool shifted) const;
+    nlohmann::json ToJson() const;
+    static AircraftConfig FromJson(const nlohmann::json& j);
+};
+
+/**
+ * @brief Source of time/date used when synchronizing the X52 Pro MFD clock.
+ */
+enum class ClockSource : uint8_t {
+    System = 0,
+    Simulator
+};
+
+std::string_view ClockSourceName(ClockSource source);
+bool ParseClockSource(std::string_view name, ClockSource& outSource);
+
+std::string_view DateFormatName(X52DateFormat fmt);
+bool ParseDateFormatName(std::string_view name, X52DateFormat& outFmt);
+
+/**
+ * @brief Global plugin preferences stored in settings.json.
+ */
+struct GlobalSettings {
+    int schemaVersion = kConfigSchemaVersion;
+    bool clutchEnabled = true;
+    bool clutchLatched = false;
+    ClockSource clockSource = ClockSource::System;
+    bool clock1Is24h = true;
+    int clock2OffsetMinutes = 0;
+    bool clock2Is24h = true;
+    int clock3OffsetMinutes = 0;
+    bool clock3Is24h = true;
+    X52DateFormat dateFormat = X52DateFormat::MMDDYY;
+
+    nlohmann::json ToJson() const;
+    static GlobalSettings FromJson(const nlohmann::json& j);
+};
+
+} // namespace x52::aircraft

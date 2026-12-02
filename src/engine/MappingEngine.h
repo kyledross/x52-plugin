@@ -1,0 +1,70 @@
+/*
+ * Copyright 2026 Kyle D. Ross
+ *
+ * Licensed under the Apache License, Version 2.0 (the "License");
+ * you may not use this file except in compliance with the License.
+ * You may obtain a copy of the License at
+ *
+ *     http://www.apache.org/licenses/LICENSE-2.0
+ *
+ * Unless required by applicable law or agreed to in writing, software
+ * distributed under the License is distributed on an "AS IS" BASIS,
+ * WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+ * See the License for the specific language governing permissions and
+ * limitations under the License.
+ */
+
+#pragma once
+
+#include "aircraft/AircraftConfig.h"
+#include "engine/ClutchController.h"
+#include "hardware/IX52Device.h"
+#include "xplane/IXPlaneApi.h"
+
+#include <string>
+#include <unordered_map>
+
+namespace x52::engine {
+
+/**
+ * @brief Outcome of handling a single controller button event.
+ */
+struct ButtonActionResult {
+    bool matched = false;
+    bool clutchStateChanged = false;
+    std::string mfdDescription;
+};
+
+/**
+ * @brief Evaluates controller button events against the active aircraft mapping
+ *        matrix and dispatches X-Plane commands or dataref updates.
+ */
+class MappingEngine {
+public:
+    explicit MappingEngine(xp::IXPlaneApi& xplane);
+
+    void SetAircraftConfig(aircraft::AircraftConfig config);
+    const aircraft::AircraftConfig& ActiveAircraftConfig() const { return m_config; }
+
+    void SetGlobalSettings(const aircraft::GlobalSettings& settings);
+    void SetUiSuppressed(bool suppressed);
+
+    bool IsUiSuppressed() const { return m_uiSuppressed; }
+    bool IsClutchEngaged() const { return m_clutch.IsEngaged(); }
+
+    ButtonActionResult HandleButtonEvent(const X52ButtonEvent& event);
+    void ReleaseAllHeldCommands();
+
+private:
+    bool ExecuteMapping(const aircraft::ButtonMapping& mapping);
+    bool ExecuteSetDataRef(const aircraft::ButtonMapping& mapping);
+    bool ExecuteAdjustDataRef(const aircraft::ButtonMapping& mapping, bool wrap);
+
+    xp::IXPlaneApi& m_xplane;
+    aircraft::AircraftConfig m_config;
+    ClutchController m_clutch;
+    bool m_uiSuppressed = false;
+    std::unordered_map<int, void*> m_activeHoldCommands;
+};
+
+} // namespace x52::engine

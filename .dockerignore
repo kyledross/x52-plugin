@@ -1,0 +1,9 @@
+.git
+build
+docker-build
+docker-output
+_deps
+Testing
+.cache
+documentation/knowledge/*.pdf
+documentation/knowledge/*.png

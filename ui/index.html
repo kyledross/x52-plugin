@@ -1,0 +1,195 @@
+<!DOCTYPE html>
+<!--
+  Copyright 2026 Kyle D. Ross
+
+  Licensed under the Apache License, Version 2.0 (the "License");
+  you may not use this file except in compliance with the License.
+  You may obtain a copy of the License at
+
+      http://www.apache.org/licenses/LICENSE-2.0
+
+  Unless required by applicable law or agreed to in writing, software
+  distributed under the License is distributed on an "AS IS" BASIS,
+  WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+  See the License for the specific language governing permissions and
+  limitations under the License.
+-->
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <title>X-52 Config</title>
+  <link rel="stylesheet" href="style.css">
+</head>
+<body>
+  <header class="topbar">
+    <div class="title-group">
+      <h1>X-52 Config</h1>
+      <span id="aircraft-name" class="pill" title="">Aircraft: Loading...</span>
+      <span id="dirty-badge" class="badge dirty hidden">Unsaved Changes</span>
+    </div>
+    <div class="status-group">
+      <span id="connection-badge" class="badge disconnected">Controller: Disconnected</span>
+      <span id="mode-badge" class="pill">Mode 1</span>
+      <span id="shift-badge" class="pill muted">Shift: Off</span>
+    </div>
+  </header>
+
+  <nav class="tabs" role="tablist">
+    <button class="tab active" data-tab="buttons" role="tab">Buttons</button>
+    <button class="tab" data-tab="mfd" role="tab">MFD</button>
+    <button class="tab" data-tab="leds" role="tab">LEDs</button>
+  </nav>
+
+  <main class="content">
+    <section id="tab-buttons" class="tab-panel active">
+      <div class="toolbar">
+        <div class="toolbar-left">
+          <button id="btn-add-row" class="btn secondary">+ Add Mapping</button>
+          <label class="inline-field">
+            <span>Filter Mode:</span>
+            <select id="filter-mode">
+              <option value="all">All Modes</option>
+              <option value="1">Mode 1</option>
+              <option value="2">Mode 2</option>
+              <option value="3">Mode 3</option>
+            </select>
+          </label>
+        </div>
+        <div class="toolbar-right">
+          <label class="inline-field">
+            <span>Copy From:</span>
+            <select id="copy-source"></select>
+          </label>
+          <label class="checkbox-inline">
+            <input id="copy-include-lighting" type="checkbox">
+            <span>Include MFD/LEDs</span>
+          </label>
+          <button id="btn-copy-from" class="btn secondary">Copy</button>
+        </div>
+      </div>
+
+      <div id="last-event" class="event-banner">
+        Simulator actions are suppressed while X-52 Config is open. Press any controller button to select or create its row.
+      </div>
+
+      <div class="table-wrap">
+        <table class="mapping-table">
+          <thead>
+            <tr>
+              <th class="col-btn">Button</th>
+              <th class="col-mode">Mode</th>
+              <th class="col-shift">Shifted</th>
+              <th class="col-desc">Description (MFD)</th>
+              <th class="col-type">Behavior</th>
+              <th class="col-target">Command / DataRef</th>
+              <th class="col-num">Value</th>
+              <th class="col-num">Min</th>
+              <th class="col-num">Max</th>
+              <th class="col-del"></th>
+            </tr>
+          </thead>
+          <tbody id="mapping-rows"></tbody>
+        </table>
+      </div>
+    </section>
+
+    <section id="tab-mfd" class="tab-panel">
+      <div class="grid-two">
+        <div class="card">
+          <h2>Display Brightness</h2>
+          <div class="slider-row">
+            <label for="mfd-brightness">MFD Brightness</label>
+            <input id="mfd-brightness" type="range" min="0" max="128" value="100">
+            <span id="mfd-brightness-val" class="mono-val">100</span>
+          </div>
+          <p class="hint">Changes preview live on the throttle MFD and save per aircraft.</p>
+        </div>
+
+        <div class="card">
+          <h2>Clutch Settings (Global)</h2>
+          <label class="checkbox-row">
+            <input id="clutch-enabled" type="checkbox" checked>
+            <span>Enable Clutch Safe Mode (i-button)</span>
+          </label>
+          <label class="checkbox-row">
+            <input id="clutch-latched" type="checkbox">
+            <span>Latched Clutch Button (toggle on press instead of hold)</span>
+          </label>
+          <p class="hint">When active, Clutch flashes POV2/Clutch LEDs and previews button descriptions on the MFD without firing into X-Plane.</p>
+        </div>
+
+        <div class="card span-two">
+          <h2>Clock &amp; Date Settings (Global)</h2>
+          <div class="clock-grid">
+            <label class="field">
+              <span>Time Source</span>
+              <select id="clock-source">
+                <option value="system">System Clock (UTC)</option>
+                <option value="simulator">Simulator Clock (Zulu)</option>
+              </select>
+            </label>
+            <label class="field">
+              <span>Date Format</span>
+              <select id="date-format">
+                <option value="MMDDYY">MM-DD-YY</option>
+                <option value="DDMMYY">DD-MM-YY</option>
+                <option value="YYMMDD">YY-MM-DD</option>
+              </select>
+            </label>
+            <label class="checkbox-row">
+              <input id="clock1-24h" type="checkbox" checked>
+              <span>Clock 1: 24-Hour Format</span>
+            </label>
+          </div>
+          <div class="clock-grid">
+            <label class="field">
+              <span>Clock 2 Offset</span>
+              <select id="clock2-offset"></select>
+            </label>
+            <label class="checkbox-row">
+              <input id="clock2-24h" type="checkbox" checked>
+              <span>Clock 2: 24-Hour Format</span>
+            </label>
+          </div>
+          <div class="clock-grid">
+            <label class="field">
+              <span>Clock 3 Offset</span>
+              <select id="clock3-offset"></select>
+            </label>
+            <label class="checkbox-row">
+              <input id="clock3-24h" type="checkbox" checked>
+              <span>Clock 3: 24-Hour Format</span>
+            </label>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <section id="tab-leds" class="tab-panel">
+      <div class="card led-brightness-card">
+        <h2>LED Brightness</h2>
+        <div class="slider-row">
+          <label for="led-brightness">Button LED Brightness</label>
+          <input id="led-brightness" type="range" min="0" max="128" value="100">
+          <span id="led-brightness-val" class="mono-val">100</span>
+        </div>
+        <p class="hint">LED brightness and colors preview live and save per aircraft.</p>
+      </div>
+
+      <div id="led-grid" class="led-grid"></div>
+    </section>
+  </main>
+
+  <footer class="footer">
+    <span id="bridge-status" class="hint">Bridge initializing...</span>
+    <div class="actions">
+      <button id="btn-discard" class="btn secondary" disabled>Discard</button>
+      <button id="btn-save" class="btn primary" disabled>Save</button>
+    </div>
+  </footer>
+
+  <div id="autocomplete-popup" class="autocomplete-popup hidden"></div>
+
+  <script src="app.js"></script>
+</body>
+</html>
