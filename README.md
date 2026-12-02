@@ -2,6 +2,14 @@
 
 Linux X-Plane 12 plugin (`com.kyleross.x52plugin`) for the Saitek / Logitech G X52 Pro HOTAS.
 
+This plugin is intended as an adjunct to X-Plane's built-in axis and buttom mappings.  While mapping buttons directly in X-Plane is best, there are a number of situations where this plugin enables things that aren't possible directly in X-Plane.  Some examples include:
+
+- Mapping buttons to particular X-Plane commands or datarefs
+- Mapping buttons to increment or decrement a DataRef
+- Mapping LEDs to dataref values
+- Enabling different button mappings depending on the mode selector (mode 1, 2, 3)
+- Enabling different mappings depending on shifting using the pinky button
+
 ## Features
 
 - **Mode & Pinky Shift Matrix:** Supports hardware modes `M1`, `M2`, `M3` (and `S1`, `S2`, `S3` with pinky trigger held) for button mapping.
