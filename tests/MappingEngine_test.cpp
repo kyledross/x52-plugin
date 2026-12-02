@@ -329,6 +329,24 @@ TEST(MfdPresenterTest, FormatsDisplayAndDeduplicatesClockSync) {
     presenter.SyncClockAndDate(gs, xp, sampleTime, false);
 }
 
+TEST(MfdPresenterTest, AppliesShutdownStateWithLedsOffAndCenteredDefaultMfdText) {
+    NiceMock<x52::testing::MockX52Device> dev;
+    MfdPresenter presenter(dev);
+
+    EXPECT_CALL(dev, SetMfdBrightness(0)).Times(1);
+    EXPECT_CALL(dev, SetLedBrightness(0)).Times(1);
+    for (std::size_t i = 0; i < kLedCount; ++i) {
+        EXPECT_CALL(dev, SetLedColor(static_cast<X52LedId>(i), X52LedColor::Off)).Times(1);
+    }
+    EXPECT_CALL(dev, SetShiftIndicator(false)).Times(1);
+    EXPECT_CALL(dev, SetBlinkIndicator(false)).Times(1);
+    EXPECT_CALL(dev, SetMfdLine(0, "X52 Professional")).Times(1);
+    EXPECT_CALL(dev, SetMfdLine(1, "  Space/Flight")).Times(1);
+    EXPECT_CALL(dev, SetMfdLine(2, "   H.O.T.A.S.")).Times(1);
+
+    presenter.ApplyShutdownState();
+}
+
 TEST(AircraftDetectorTest, EmitsOnlyOnChange) {
     NiceMock<x52::testing::MockXPlaneApi> xp;
     aircraft::AircraftDetector detector(xp);

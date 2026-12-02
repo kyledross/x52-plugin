@@ -58,6 +58,9 @@ void X52Device::Stop() {
         return;
     }
 
+    {
+        std::lock_guard<std::mutex> lock(m_outputMutex);
+    }
     m_outputCv.notify_all();
 
     if (m_readerThread.joinable()) {
@@ -315,7 +318,7 @@ bool X52Device::SendControlTransfer(libusb_device_handle* handle,
     return false;
 }
 
-void X52Device::FlushDirtyState(libusb_device_handle*& handle, uint32_t mask) {
+void X52Device::FlushDirtyState(libusb_device_handle*& handle, uint32_t mask, bool allowWhenStopping) {
     X52HardwareOutputState snapshot;
     {
         std::lock_guard<std::mutex> lock(m_outputMutex);
@@ -374,7 +377,9 @@ void X52Device::FlushDirtyState(libusb_device_handle*& handle, uint32_t mask) {
     }
 
     for (const auto& xfer : batch) {
-        if (!m_running.load(std::memory_order_relaxed)) {
+        if (!allowWhenStopping && !m_running.load(std::memory_order_relaxed)) {
+            std::lock_guard<std::mutex> lock(m_outputMutex);
+            m_dirtyMask |= mask;
             break;
         }
         bool deviceLost = false;
@@ -430,6 +435,18 @@ void X52Device::UsbWriterLoop() {
 
         if (maskToFlush != 0) {
             FlushDirtyState(handle, maskToFlush);
+        }
+    }
+
+    if (handle) {
+        uint32_t finalMask = 0;
+        {
+            std::lock_guard<std::mutex> lock(m_outputMutex);
+            finalMask = m_dirtyMask;
+            m_dirtyMask = 0;
+        }
+        if (finalMask != 0) {
+            FlushDirtyState(handle, finalMask, /*allowWhenStopping=*/true);
         }
     }
 

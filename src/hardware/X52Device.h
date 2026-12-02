@@ -89,7 +89,7 @@ private:
     bool SendControlTransfer(libusb_device_handle* handle,
                              const X52ControlTransfer& xfer,
                              bool& outDeviceLost);
-    void FlushDirtyState(libusb_device_handle*& handle, uint32_t mask);
+    void FlushDirtyState(libusb_device_handle*& handle, uint32_t mask, bool allowWhenStopping = false);
 
     std::atomic<bool> m_running{false};
     std::atomic<bool> m_hidConnected{false};

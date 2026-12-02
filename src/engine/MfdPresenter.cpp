@@ -52,12 +52,37 @@ std::string MfdPresenter::FitLine(std::string_view text) {
     return std::string(text.substr(0, kMfdLineChars));
 }
 
+std::string MfdPresenter::CenterLine(std::string_view text) {
+    if (text.size() >= kMfdLineChars) {
+        return std::string(text.substr(0, kMfdLineChars));
+    }
+    const std::size_t padLeft = (kMfdLineChars - text.size()) / 2;
+    std::string centered;
+    centered.reserve(padLeft + text.size());
+    centered.append(padLeft, ' ');
+    centered.append(text);
+    return centered;
+}
+
 void MfdPresenter::ApplyAircraftLighting(const aircraft::AircraftConfig& config) {
     m_device.SetMfdBrightness(config.mfdBrightness);
     m_device.SetLedBrightness(config.ledBrightness);
     for (std::size_t i = 0; i < kLedCount; ++i) {
         m_device.SetLedColor(static_cast<X52LedId>(i), config.leds[i]);
     }
+}
+
+void MfdPresenter::ApplyShutdownState() {
+    m_device.SetMfdBrightness(0);
+    m_device.SetLedBrightness(0);
+    for (std::size_t i = 0; i < kLedCount; ++i) {
+        m_device.SetLedColor(static_cast<X52LedId>(i), X52LedColor::Off);
+    }
+    m_device.SetShiftIndicator(false);
+    m_device.SetBlinkIndicator(false);
+    m_device.SetMfdLine(0, CenterLine("X52 Professional"));
+    m_device.SetMfdLine(1, CenterLine("Space/Flight"));
+    m_device.SetMfdLine(2, CenterLine("H.O.T.A.S."));
 }
 
 void MfdPresenter::UpdateDisplay(int mode,

@@ -242,6 +242,20 @@ float FlightLoopCallback(float inElapsedSinceLastCall,
     return -1.0f;
 }
 
+void ShutdownHardware() {
+    if (gLedController) {
+        gLedController->ClearIdentifyLed();
+    }
+    if (gPresenter) {
+        gPresenter->ApplyShutdownState();
+    }
+    if (gDevice) {
+        gDevice->Stop();
+    }
+    gPrevConnected = false;
+    gPrevUiVisible = false;
+}
+
 } // namespace
 
 PLUGIN_API int XPluginStart(char* outName, char* outSig, char* outDesc) {
@@ -307,10 +321,8 @@ PLUGIN_API void XPluginStop(void) {
         XPLMUnregisterCommandHandler(gToggleConfigCmd, ToggleConfigCommandHandler, 1, nullptr);
         gToggleConfigCmd = nullptr;
     }
-    if (gDevice) {
-        gDevice->Stop();
-        gDevice.reset();
-    }
+    ShutdownHardware();
+    gDevice.reset();
     gBridge.reset();
     gCatalog.reset();
     gLedController.reset();
@@ -345,9 +357,7 @@ PLUGIN_API void XPluginDisable(void) {
     if (gBrowserWindow) {
         gBrowserWindow->Hide();
     }
-    if (gDevice) {
-        gDevice->Stop();
-    }
+    ShutdownHardware();
 }
 
 PLUGIN_API void XPluginReceiveMessage(XPLMPluginID /*inFromWho*/,

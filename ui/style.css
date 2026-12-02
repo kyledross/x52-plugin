@@ -138,6 +138,7 @@ h2 {
 
 .tab-panel {
   display: none;
+  padding-bottom: 220px;
 }
 
 .tab-panel.active {

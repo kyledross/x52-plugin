@@ -36,6 +36,7 @@ public:
     explicit MfdPresenter(IX52Device& device);
 
     void ApplyAircraftLighting(const aircraft::AircraftConfig& config);
+    void ApplyShutdownState();
 
     void UpdateDisplay(int mode,
                        bool shifted,
@@ -50,6 +51,7 @@ public:
 
 private:
     static std::string FitLine(std::string_view text);
+    static std::string CenterLine(std::string_view text);
 
     IX52Device& m_device;
     void* m_zuluSecRef = nullptr;

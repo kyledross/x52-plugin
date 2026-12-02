@@ -792,6 +792,7 @@
     }
     const popup = document.getElementById("autocomplete-popup");
     popup.classList.add("hidden");
+    popup.style.maxHeight = "";
     popup.innerHTML = "";
     acActiveInput = null;
     acActiveIndex = -1;
@@ -868,17 +869,28 @@
 
     popup.classList.remove("hidden");
 
+    const MAX_POPUP_HEIGHT = 250;
+    const POPUP_GAP = 2;
+    const EDGE_MARGIN = 8;
+
     const rect = inputEl.getBoundingClientRect();
-    const popupWidth = Math.max(rect.width, 360);
-    const left = Math.max(8, Math.min(rect.left, window.innerWidth - popupWidth - 8));
+    const maxAllowedWidth = Math.max(200, window.innerWidth - EDGE_MARGIN * 2);
+    const popupWidth = Math.min(Math.max(rect.width, 360), maxAllowedWidth);
+    const left = Math.max(EDGE_MARGIN, Math.min(rect.left, window.innerWidth - popupWidth - EDGE_MARGIN));
     popup.style.width = popupWidth + "px";
     popup.style.left = left + "px";
 
-    const popupHeight = Math.min(popup.scrollHeight || 250, 250);
-    const spaceBelow = window.innerHeight - rect.bottom;
-    const top = (spaceBelow < 160 && rect.top > spaceBelow)
-      ? Math.max(8, rect.top - popupHeight - 2)
-      : (rect.bottom + 2);
+    const spaceBelow = Math.max(0, window.innerHeight - rect.bottom - POPUP_GAP - EDGE_MARGIN);
+    const spaceAbove = Math.max(0, rect.top - POPUP_GAP - EDGE_MARGIN);
+    const openAbove = spaceBelow < MAX_POPUP_HEIGHT && spaceAbove > spaceBelow;
+    const availableHeight = openAbove ? spaceAbove : spaceBelow;
+    const maxHeight = Math.max(40, Math.min(MAX_POPUP_HEIGHT, availableHeight));
+    popup.style.maxHeight = maxHeight + "px";
+
+    const renderedHeight = popup.offsetHeight;
+    const top = openAbove
+      ? Math.max(EDGE_MARGIN, rect.top - renderedHeight - POPUP_GAP)
+      : Math.min(rect.bottom + POPUP_GAP, Math.max(EDGE_MARGIN, window.innerHeight - renderedHeight - EDGE_MARGIN));
     popup.style.top = top + "px";
     popup.scrollTop = 0;
   }
@@ -1460,6 +1472,8 @@
       }
       hideAutocomplete();
     }, true);
+
+    window.addEventListener("resize", hideAutocomplete);
   }
 
   async function init() {
