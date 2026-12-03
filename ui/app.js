@@ -91,6 +91,7 @@
   let isWindowVisible = true;
   let highlightedIndex = -1;
   let currentMode = 1;
+  let isControllerConnected = false;
   let activeTab = "buttons";
   const expandedLeds = new Set();
   let activeIdentifyLed = null;
@@ -107,10 +108,32 @@
 
   const hasBridge = () => Boolean(window.xplane && typeof window.xplane.getInitialState === "function");
 
-  function setStatusText(text) {
+  function setStatusText(text, isError) {
     const el = document.getElementById("bridge-status");
     if (el) {
       el.textContent = text;
+      el.classList.toggle("status-error", Boolean(isError));
+    }
+  }
+
+  function setValidationBanner(message) {
+    const el = document.getElementById("validation-banner");
+    if (!el) {
+      return;
+    }
+    const text = message || "";
+    el.textContent = text;
+    el.classList.toggle("hidden", text === "");
+  }
+
+  function updateOfflineModeControl() {
+    const field = document.getElementById("offline-mode-field");
+    const select = document.getElementById("offline-mode-select");
+    if (field) {
+      field.classList.toggle("hidden", isControllerConnected);
+    }
+    if (select) {
+      select.value = String(currentMode);
     }
   }
 
@@ -119,6 +142,7 @@
     document.getElementById("btn-save").disabled = !dirty;
     document.getElementById("btn-discard").disabled = !dirty;
     document.getElementById("dirty-badge").classList.toggle("hidden", !dirty);
+    setValidationBanner("");
   }
 
   function isCommandBehavior(type) {
@@ -143,6 +167,8 @@
       acfBadge.title = status.aircraftRelativePath || "";
     }
     if (connBadge && typeof status.connected === "boolean") {
+      isControllerConnected = status.connected;
+      updateOfflineModeControl();
       if (status.connected) {
         connBadge.textContent = "Controller: Connected";
         connBadge.className = "badge connected";
@@ -157,9 +183,15 @@
         connBadge.title = "";
       }
     }
-    if (modeBadge && typeof status.mode === "number") {
+    if (modeBadge && typeof status.mode === "number" && (isControllerConnected || status.type === "button")) {
+      const modeChanged = status.mode !== currentMode;
       currentMode = status.mode;
-      modeBadge.textContent = "Mode " + status.mode;
+      modeBadge.textContent = "Mode " + currentMode;
+      updateOfflineModeControl();
+      if (modeChanged) {
+        hideAutocomplete();
+        renderMappingsTable();
+      }
       if (activeTab === "leds") {
         refreshLiveLedIndicators();
       }
@@ -1019,15 +1051,16 @@
     const tbody = document.getElementById("mapping-rows");
     tbody.innerHTML = "";
 
-    const filterMode = document.getElementById("filter-mode").value;
     const dupes = duplicateKeySet();
     const mappableButtons = buttonsMeta.filter((b) => !b.modifier);
     let highlightedRowEl = null;
+    let visibleCount = 0;
 
     (draftConfig.mappings || []).forEach((row, idx) => {
-      if (filterMode !== "all" && String(row.mode) !== filterMode) {
+      if (Number(row.mode) !== currentMode) {
         return;
       }
+      visibleCount += 1;
 
       const tr = document.createElement("tr");
       const rowKey = row.button + "|" + row.mode + "|" + (row.shifted ? "1" : "0");
@@ -1054,24 +1087,6 @@
       });
       tdBtn.appendChild(selBtn);
       tr.appendChild(tdBtn);
-
-      // Mode
-      const tdMode = document.createElement("td");
-      const selMode = document.createElement("select");
-      [1, 2, 3].forEach((m) => {
-        const opt = document.createElement("option");
-        opt.value = String(m);
-        opt.textContent = "Mode " + m;
-        selMode.appendChild(opt);
-      });
-      selMode.value = String(row.mode);
-      selMode.addEventListener("change", () => {
-        row.mode = Number(selMode.value);
-        markDirty(true);
-        renderMappingsTable();
-      });
-      tdMode.appendChild(selMode);
-      tr.appendChild(tdMode);
 
       // Shifted
       const tdShift = document.createElement("td");
@@ -1239,6 +1254,17 @@
       }
     });
 
+    if (visibleCount === 0) {
+      const emptyTr = document.createElement("tr");
+      emptyTr.className = "empty-row";
+      const emptyTd = document.createElement("td");
+      emptyTd.colSpan = 9;
+      emptyTd.textContent = "No button mappings in Mode " + currentMode +
+        " yet. Press a controller button or click \"+ Add Mapping\".";
+      emptyTr.appendChild(emptyTd);
+      tbody.appendChild(emptyTr);
+    }
+
     if (highlightedRowEl) {
       highlightedRowEl.scrollIntoView({ block: "nearest", behavior: "smooth" });
     }
@@ -1289,11 +1315,6 @@
     }
     if (!evt.pressed || evt.modifier) {
       return;
-    }
-
-    const filterEl = document.getElementById("filter-mode");
-    if (filterEl.value !== "all" && filterEl.value !== String(evt.mode)) {
-      filterEl.value = "all";
     }
 
     const existingIdx = (draftConfig.mappings || []).findIndex(
@@ -1365,8 +1386,9 @@
         return {
           ok: false,
           rowIndex: i,
+          mode: Number(m.mode),
           message: "Cannot save: duplicate mapping for Button " + m.button +
-            " (Mode " + m.mode + ", Shifted: " + (m.shifted ? "True" : "False") + ").",
+            " in Mode " + m.mode + " (Shifted: " + (m.shifted ? "True" : "False") + ").",
         };
       }
       seen.set(key, i);
@@ -1376,8 +1398,9 @@
           return {
             ok: false,
             rowIndex: i,
+            mode: Number(m.mode),
             message: "Cannot save: adjust_dataref_with_wrap on Button " + m.button +
-              " requires both Min and Max with Min < Max.",
+              " in Mode " + m.mode + " requires both Min and Max with Min < Max.",
           };
         }
       }
@@ -1430,14 +1453,28 @@
     populateOffsetSelect(document.getElementById("clock2-offset"));
     populateOffsetSelect(document.getElementById("clock3-offset"));
 
-    document.getElementById("filter-mode").addEventListener("change", () => renderMappingsTable());
+    document.getElementById("offline-mode-select").addEventListener("change", (e) => {
+      if (isControllerConnected) {
+        return;
+      }
+      currentMode = Number(e.target.value) || 1;
+      const modeBadge = document.getElementById("mode-badge");
+      if (modeBadge) {
+        modeBadge.textContent = "Mode " + currentMode;
+      }
+      hideAutocomplete();
+      renderMappingsTable();
+      if (activeTab === "leds") {
+        refreshLiveLedIndicators();
+      }
+    });
 
     document.getElementById("btn-add-row").addEventListener("click", () => {
       if (!draftConfig.mappings) draftConfig.mappings = [];
       const firstBtn = buttonsMeta.find((b) => !b.modifier);
       draftConfig.mappings.push({
         button: firstBtn ? firstBtn.id : 0,
-        mode: 1,
+        mode: currentMode,
         shifted: false,
         description: "",
         type: "command_once",
@@ -1522,12 +1559,26 @@
       const validation = validateDraftForSave();
       if (!validation.ok) {
         activateTab("buttons");
-        document.getElementById("filter-mode").value = "all";
         highlightedIndex = validation.rowIndex;
+        let msg = validation.message;
+        if (typeof validation.mode === "number" && validation.mode !== currentMode) {
+          if (!isControllerConnected) {
+            currentMode = validation.mode;
+            const modeBadge = document.getElementById("mode-badge");
+            if (modeBadge) {
+              modeBadge.textContent = "Mode " + currentMode;
+            }
+            updateOfflineModeControl();
+          } else {
+            msg += " Switch the controller to Mode " + validation.mode + " to fix it.";
+          }
+        }
         renderMappingsTable();
-        setStatusText(validation.message);
+        setValidationBanner(msg);
+        setStatusText(msg, true);
         return;
       }
+      setValidationBanner("");
       if (!hasBridge()) {
         markDirty(false);
         setStatusText("Saved (preview mode)");
@@ -1546,10 +1597,10 @@
           renderAll(false);
           setStatusText("Configuration saved.");
         } else {
-          setStatusText("Save failed: " + ((res && res.error) || "unknown error"));
+          setStatusText("Save failed: " + ((res && res.error) || "unknown error"), true);
         }
       } catch (err) {
-        setStatusText("Save error: " + String(err));
+        setStatusText("Save error: " + String(err), true);
       }
     });
 
@@ -1612,6 +1663,7 @@
   async function init() {
     wireControls();
     if (!hasBridge()) {
+      updateOfflineModeControl();
       renderAll(false);
       setStatusText("Standalone preview mode (no X-Plane host bridge)");
       return;
@@ -1633,7 +1685,8 @@
         );
       }
     } catch (err) {
-      setStatusText("Bridge initialization error: " + String(err));
+      updateOfflineModeControl();
+      setStatusText("Bridge initialization error: " + String(err), true);
     }
   }
 

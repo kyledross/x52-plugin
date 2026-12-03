@@ -45,10 +45,9 @@
       <div class="toolbar">
         <div class="toolbar-left">
           <button id="btn-add-row" class="btn secondary">+ Add Mapping</button>
-          <label class="inline-field">
-            <span>Filter Mode:</span>
-            <select id="filter-mode">
-              <option value="all">All Modes</option>
+          <label id="offline-mode-field" class="inline-field hidden">
+            <span>Mode:</span>
+            <select id="offline-mode-select" title="Controller disconnected — choose which mode to view and edit">
               <option value="1">Mode 1</option>
               <option value="2">Mode 2</option>
               <option value="3">Mode 3</option>
@@ -76,12 +75,13 @@
         <strong>Tip:</strong> For any button mapped here, set that button to <strong>Do Nothing</strong> in X-Plane's Joystick settings to avoid double-triggering actions.
       </div>
 
+      <div id="validation-banner" class="error-banner hidden" role="alert"></div>
+
       <div class="table-wrap">
         <table class="mapping-table">
           <thead>
             <tr>
               <th class="col-btn">Button</th>
-              <th class="col-mode">Mode</th>
               <th class="col-shift">Shifted</th>
               <th class="col-desc">Description (MFD)</th>
               <th class="col-type">Behavior</th>
