@@ -651,3 +651,128 @@ input.input-invalid {
   overflow: hidden;
   text-overflow: ellipsis;
 }
+
+#tab-about.active {
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+  height: 100%;
+  padding-bottom: 0;
+}
+
+.about-header-card {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 20px;
+  flex-wrap: wrap;
+}
+
+.about-info {
+  flex: 1 1 360px;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.about-title-row {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+
+.about-title-row h2 {
+  margin: 0;
+  font-size: 15px;
+}
+
+.about-copyright {
+  margin: 0;
+  font-weight: 600;
+  color: var(--text);
+}
+
+.about-disclaimer {
+  margin: 0;
+  color: var(--muted);
+  font-size: 12px;
+  line-height: 1.45;
+}
+
+.about-donation {
+  margin: 4px 0 0;
+  color: var(--text);
+  line-height: 1.45;
+}
+
+.about-link {
+  color: var(--accent);
+  text-decoration: underline;
+  cursor: pointer;
+}
+
+.about-link:hover {
+  color: #60a5fa;
+}
+
+.about-qr {
+  flex-shrink: 0;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+}
+
+.about-qr-btn {
+  padding: 6px;
+  background: #ffffff;
+  border: 2px solid var(--border);
+  border-radius: 8px;
+  cursor: pointer;
+  line-height: 0;
+  transition: border-color 0.15s ease, box-shadow 0.15s ease;
+}
+
+.about-qr-btn:hover,
+.about-qr-btn:focus-visible {
+  border-color: var(--accent);
+  box-shadow: 0 0 0 2px rgba(59, 130, 246, 0.35);
+  outline: none;
+}
+
+.about-qr-img {
+  display: block;
+  width: 136px;
+  height: 136px;
+  object-fit: contain;
+}
+
+.about-legal-card {
+  flex: 1;
+  min-height: 240px;
+  display: flex;
+  flex-direction: column;
+}
+
+.about-legal-viewer {
+  flex: 1;
+  width: 100%;
+  min-height: 200px;
+  resize: none;
+  overflow-y: auto;
+  background: var(--bg);
+  color: var(--text);
+  border: 1px solid var(--border);
+  border-radius: 6px;
+  padding: 12px;
+  font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+  font-size: 12px;
+  line-height: 1.45;
+  white-space: pre-wrap;
+  cursor: text;
+}
+
+.about-legal-viewer:focus {
+  outline: none;
+  border-color: var(--accent);
+}

@@ -23,6 +23,7 @@
 
 #include <chrono>
 #include <filesystem>
+#include <fstream>
 
 namespace x52::ui {
 namespace {
@@ -335,6 +336,60 @@ TEST_F(BrowserBridgeTest, EncodesFileUrlsCachesReadDataRefsAndHandlesWindowVisib
     EXPECT_FALSE(hiddenJson["visible"].get<bool>());
     EXPECT_EQ(hiddenJson["aircraftConfig"]["aircraft_name"], "Active Plane");
     EXPECT_TRUE(hiddenJson.contains("globalSettings"));
+}
+
+TEST_F(BrowserBridgeTest, ConcatenatesLegalFilesAndValidatesExternalUrls) {
+    NiceMock<x52::testing::MockX52Device> dev;
+    NiceMock<x52::testing::MockXPlaneApi> xp;
+
+    aircraft::ConfigRepository repo(m_tempDir);
+    aircraft::GlobalSettings globalSettings = repo.LoadGlobalSettings();
+    engine::MappingEngine engine(xp);
+    engine::MfdPresenter presenter(dev);
+    engine::LedController ledController(dev, xp);
+    catalog::SimulatorCatalog catalog;
+
+    BrowserBridge bridge(dev, repo, engine, presenter, ledController, catalog, xp, globalSettings);
+
+    // Missing legal files returns ok=false
+    const auto missingRes = nlohmann::json::parse(bridge.HandleGetLegalText());
+    EXPECT_FALSE(missingRes["ok"].get<bool>());
+    EXPECT_TRUE(missingRes["text"].get<std::string>().empty());
+
+    // Populate LICENSE, LICENSES, NOTICE
+    {
+        std::ofstream f(m_tempDir / "LICENSE", std::ios::binary);
+        f << "Apache 2.0 body\r\n\r\n";
+    }
+    {
+        std::ofstream f(m_tempDir / "LICENSES", std::ios::binary);
+        f << "Third-party licenses body\n";
+    }
+    {
+        std::ofstream f(m_tempDir / "NOTICE", std::ios::binary);
+        f << "Notice body\n";
+    }
+
+    const auto okRes = nlohmann::json::parse(bridge.HandleGetLegalText());
+    ASSERT_TRUE(okRes["ok"].get<bool>());
+    const std::string text = okRes["text"].get<std::string>();
+    const auto posLicense = text.find("Apache 2.0 body");
+    const auto posLicenses = text.find("Third-party licenses body");
+    const auto posNotice = text.find("Notice body");
+    ASSERT_NE(posLicense, std::string::npos);
+    ASSERT_NE(posLicenses, std::string::npos);
+    ASSERT_NE(posNotice, std::string::npos);
+    EXPECT_LT(posLicense, posLicenses);
+    EXPECT_LT(posLicenses, posNotice);
+    EXPECT_EQ(text.find('\r'), std::string::npos);
+
+    // External URL validation
+    EXPECT_TRUE(BrowserBridge::IsAllowedExternalUrl("https://buymeacoffee.com/kyledross"));
+    EXPECT_FALSE(BrowserBridge::IsAllowedExternalUrl("http://buymeacoffee.com/kyledross"));
+    EXPECT_FALSE(BrowserBridge::IsAllowedExternalUrl("file:///etc/passwd"));
+    EXPECT_FALSE(BrowserBridge::IsAllowedExternalUrl("javascript:alert(1)"));
+    EXPECT_FALSE(BrowserBridge::IsAllowedExternalUrl("https://example.com/with space"));
+    EXPECT_FALSE(BrowserBridge::IsAllowedExternalUrl("https://"));
 }
 
 } // namespace

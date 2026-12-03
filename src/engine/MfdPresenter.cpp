@@ -83,24 +83,22 @@ void MfdPresenter::ApplyShutdownState() {
     m_device.SetMfdLine(2, CenterLine("H.O.T.A.S."));
 }
 
-void MfdPresenter::UpdateDisplay(int mode,
-                                 bool shifted,
+void MfdPresenter::UpdateDisplay(bool shifted,
                                  bool clutchActive,
                                  std::string_view aircraftName,
                                  std::string_view actionDescription) {
-    std::string line1 = "MODE " + std::to_string(std::clamp(mode, 1, 3));
-    if (clutchActive) {
-        line1 += " [CLUTCH]";
-    } else if (shifted) {
-        line1 += " [SHIFT]";
+    if (aircraftName.empty()) {
+        m_device.SetMfdLine(0, FitLine("X52 Pro Config"));
+        m_device.SetMfdLine(1, FitLine("Copyright 2026"));
+        m_device.SetMfdLine(2, FitLine("Kyle D. Ross"));
+    } else {
+        const std::string line1 = FitLine(actionDescription.empty() ? "Ready" : actionDescription);
+        const std::string line2 = FitLine(aircraftName);
+
+        m_device.SetMfdLine(0, line1);
+        m_device.SetMfdLine(1, line2);
+        m_device.SetMfdLine(2, "");
     }
-
-    const std::string line2 = FitLine(actionDescription.empty() ? "Ready" : actionDescription);
-    const std::string line3 = FitLine(aircraftName.empty() ? "No Aircraft" : aircraftName);
-
-    m_device.SetMfdLine(0, FitLine(line1));
-    m_device.SetMfdLine(1, line2);
-    m_device.SetMfdLine(2, line3);
     m_device.SetShiftIndicator(shifted);
     m_device.SetBlinkIndicator(clutchActive);
 }

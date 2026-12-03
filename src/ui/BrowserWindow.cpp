@@ -22,6 +22,8 @@
 #include <nlohmann/json.hpp>
 
 #include <string>
+#include <sys/wait.h>
+#include <unistd.h>
 
 namespace x52::ui {
 
@@ -29,6 +31,21 @@ namespace {
 
 constexpr int kDefaultWidth = 1120;
 constexpr int kDefaultHeight = 760;
+
+void OpenExternalUrl(const std::string& url) {
+    // Double-fork to detach xdg-open without leaving zombie processes.
+    const pid_t pid = fork();
+    if (pid == 0) {
+        if (fork() == 0) {
+            execlp("xdg-open", "xdg-open", url.c_str(), static_cast<char*>(nullptr));
+            _exit(0);
+        }
+        _exit(0);
+    }
+    if (pid > 0) {
+        waitpid(pid, nullptr, 0);
+    }
+}
 
 } // namespace
 
@@ -92,6 +109,8 @@ void BrowserWindow::EnsureCreated() {
     XPLMWindowAddBrowserFunction(m_window, "copyFromAircraft", &BrowserWindow::OnCopyFromAircraft, this);
     XPLMWindowAddBrowserFunction(m_window, "saveConfig", &BrowserWindow::OnSaveConfig, this);
     XPLMWindowAddBrowserFunction(m_window, "discardConfig", &BrowserWindow::OnDiscardConfig, this);
+    XPLMWindowAddBrowserFunction(m_window, "getLegalText", &BrowserWindow::OnGetLegalText, this);
+    XPLMWindowAddBrowserFunction(m_window, "openExternalUrl", &BrowserWindow::OnOpenExternalUrl, this);
 
     const std::string url = BrowserBridge::PathToFileUrl(m_uiHtmlPath);
     XPLMWindowSetURL(m_window, url.c_str());
@@ -326,6 +345,33 @@ const char* BrowserWindow::OnDiscardConfig(XPLMWindowID /*inWindowID*/,
     }
     const std::string res = self->m_bridge.HandleDiscardConfig();
     return XPLMReturnString(res.c_str());
+}
+
+const char* BrowserWindow::OnGetLegalText(XPLMWindowID /*inWindowID*/,
+                                          const char* /*inJSON*/,
+                                          void* inRefcon) {
+    auto* self = static_cast<BrowserWindow*>(inRefcon);
+    if (!self) {
+        return XPLMReturnString("{\"ok\":false,\"text\":\"\"}");
+    }
+    const std::string res = self->m_bridge.HandleGetLegalText();
+    return XPLMReturnString(res.c_str());
+}
+
+const char* BrowserWindow::OnOpenExternalUrl(XPLMWindowID /*inWindowID*/,
+                                             const char* inJSON,
+                                             void* /*inRefcon*/) {
+    const std::string raw = inJSON ? inJSON : "{}";
+    const nlohmann::json req = nlohmann::json::parse(raw.begin(), raw.end(), nullptr, false);
+    if (req.is_discarded() || !req.is_object()) {
+        return XPLMReturnString("{\"ok\":false,\"error\":\"Invalid request\"}");
+    }
+    const std::string url = req.value("url", std::string{});
+    if (!BrowserBridge::IsAllowedExternalUrl(url)) {
+        return XPLMReturnString("{\"ok\":false,\"error\":\"Unsupported URL\"}");
+    }
+    OpenExternalUrl(url);
+    return XPLMReturnString("{\"ok\":true}");
 }
 
 } // namespace x52::ui

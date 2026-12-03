@@ -52,7 +52,7 @@ struct X52DateConfig {
  * @brief Complete desired hardware output state pushed to the X52 Pro.
  */
 struct X52HardwareOutputState {
-    std::array<std::string, kMfdLines> mfdLines = {"MODE 1", "Ready", "X-Plane 12"};
+    std::array<std::string, kMfdLines> mfdLines = {"X52 Pro Config", "Copyright 2026", "Kyle D. Ross"};
     uint8_t mfdBrightness = 100;
     uint8_t ledBrightness = 100;
     std::array<X52LedColor, kLedCount> leds = {

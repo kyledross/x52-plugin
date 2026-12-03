@@ -24,6 +24,9 @@
 #include <algorithm>
 #include <array>
 #include <ctime>
+#include <filesystem>
+#include <fstream>
+#include <sstream>
 #include <unordered_set>
 
 namespace x52::ui {
@@ -322,8 +325,7 @@ std::string BrowserBridge::HandleSaveConfig(std::string_view jsonStr) {
     m_ledController.SetConfig(savedCfg);
     m_ledController.Update(0.0f, m_device.CurrentMode(), true);
     m_presenter.SyncClockAndDate(m_globalSettings, m_xplane, std::time(nullptr), true);
-    m_presenter.UpdateDisplay(m_device.CurrentMode(),
-                              m_device.IsPinkyShifted(),
+    m_presenter.UpdateDisplay(m_device.IsPinkyShifted(),
                               m_engine.IsClutchEngaged(),
                               savedCfg.aircraftName,
                               "Config Saved");
@@ -388,6 +390,59 @@ std::string BrowserBridge::BuildWindowVisibilityEventJson(bool visible) const {
     return payload.dump();
 }
 
+std::string BrowserBridge::HandleGetLegalText() const {
+    constexpr std::array<std::string_view, 3> kLegalFiles = {
+        "LICENSE",
+        "LICENSES",
+        "NOTICE",
+    };
+
+    const std::filesystem::path& root = m_repository.PluginRoot();
+    std::ostringstream combined;
+    bool anyLoaded = false;
+
+    for (const std::string_view name : kLegalFiles) {
+        const std::filesystem::path filePath = root / name;
+        std::ifstream in(filePath, std::ios::in | std::ios::binary);
+        if (!in.is_open()) {
+            continue;
+        }
+        std::ostringstream buf;
+        buf << in.rdbuf();
+        std::string content = buf.str();
+        // Normalize CRLF to LF for consistent display
+        content.erase(std::remove(content.begin(), content.end(), '\r'), content.end());
+        while (!content.empty() && (content.back() == '\n' || content.back() == ' ' || content.back() == '\t')) {
+            content.pop_back();
+        }
+        if (content.empty()) {
+            continue;
+        }
+
+        if (anyLoaded) {
+            combined << "\n\n\n";
+        }
+        combined << "================================================================================\n"
+                 << name << "\n"
+                 << "================================================================================\n\n"
+                 << content;
+        anyLoaded = true;
+    }
+
+    if (!anyLoaded) {
+        return nlohmann::json{
+            {"ok", false},
+            {"text", ""},
+            {"error", "License and notice files could not be loaded."},
+        }.dump();
+    }
+
+    return nlohmann::json{
+        {"ok", true},
+        {"text", combined.str()},
+    }.dump();
+}
+
 std::string BrowserBridge::PathToFileUrl(std::string_view path) {
     constexpr char kHex[] = "0123456789ABCDEF";
     std::string url = "file://";
@@ -407,6 +462,18 @@ std::string BrowserBridge::PathToFileUrl(std::string_view path) {
         }
     }
     return url;
+}
+
+bool BrowserBridge::IsAllowedExternalUrl(std::string_view url) {
+    if (!url.starts_with("https://") || url.size() <= 8 || url.size() > 2048) {
+        return false;
+    }
+    for (unsigned char ch : url) {
+        if (ch <= 0x20 || ch >= 0x7F) {
+            return false;
+        }
+    }
+    return true;
 }
 
 nlohmann::json BrowserBridge::BuildSavedAircraftJson() const {

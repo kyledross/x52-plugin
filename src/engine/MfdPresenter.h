@@ -38,8 +38,7 @@ public:
     void ApplyAircraftLighting(const aircraft::AircraftConfig& config);
     void ApplyShutdownState();
 
-    void UpdateDisplay(int mode,
-                       bool shifted,
+    void UpdateDisplay(bool shifted,
                        bool clutchActive,
                        std::string_view aircraftName,
                        std::string_view actionDescription);

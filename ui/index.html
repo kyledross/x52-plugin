@@ -38,6 +38,7 @@
     <button class="tab active" data-tab="buttons" role="tab">Buttons</button>
     <button class="tab" data-tab="mfd" role="tab">MFD</button>
     <button class="tab" data-tab="leds" role="tab">LEDs</button>
+    <button class="tab" data-tab="about" role="tab">About</button>
   </nav>
 
   <main class="content">
@@ -181,6 +182,36 @@
       </div>
 
       <div id="led-grid" class="led-grid"></div>
+    </section>
+
+    <section id="tab-about" class="tab-panel">
+      <div class="card about-header-card">
+        <div class="about-info">
+          <div class="about-title-row">
+            <h2>X52 Pro Flight Controller Plugin for X-Plane 12 on Linux</h2>
+            <span id="about-version" class="pill muted hidden"></span>
+          </div>
+          <p class="about-copyright">Copyright 2026 Kyle D. Ross</p>
+          <p class="about-disclaimer">
+            This software is not affiliated with, endorsed by, or supported by Logitech or Laminar Research. All trademarks are the property of their respective owners, and are used herein for reference only.
+          </p>
+          <p class="about-donation">
+            Your support is very much appreciated and keeps development moving forward. Please visit
+            <a id="about-donate-link" class="about-link" href="https://buymeacoffee.com/kyledross">https://buymeacoffee.com/kyledross</a>
+            by scanning or clicking the QR code. Thank you!
+          </p>
+        </div>
+        <div class="about-qr">
+          <button id="about-qr-button" type="button" class="about-qr-btn" title="Open https://buymeacoffee.com/kyledross">
+            <img src="buy-me-a-coffee-qr-code.png" alt="Buy Me a Coffee QR Code" class="about-qr-img">
+          </button>
+        </div>
+      </div>
+
+      <div class="card about-legal-card">
+        <h2>Licenses &amp; Notice</h2>
+        <textarea id="about-legal-text" class="about-legal-viewer" readonly spellcheck="false" aria-label="LICENSE, LICENSES, and NOTICE">Loading license and notice information...</textarea>
+      </div>
     </section>
   </main>
 

@@ -178,10 +178,15 @@ The X52 Pro LEDs are **not RGB-addressable**:
 ### MFD Text & Display Behavior
 - The MFD text area has **3 lines × 16 ASCII characters** (`0x20`–`0x7E` standard printable ASCII; odd-length strings pad the trailing byte with space `0x20`). Common UTF-8 punctuation and accented Latin characters are transliterated to single 7-bit ASCII characters before truncating to 16 characters.
 - Writing a line requires clearing it first (`0xd9` / `0xda` / `0xdc`) and then sending up to 8 two-character transfers (`0xd1` / `0xd2` / `0xd4`).
-- Chosen 3-line plugin layout (matching the X52 Pro manual):
-  - **Line 1:** Mode and modifier state (`MODE 1`, `MODE 1 [SHIFT]`, `MODE 1 [CLUTCH]`)
-  - **Line 2:** Pressed button `Description` (or `Ready` / `Unmapped`)
-  - **Line 3:** Active aircraft friendly name (`acf_ui_name`, fitted/truncated to 16 characters)
+- Chosen 3-line plugin layout:
+  - **Startup (no aircraft loaded):**
+    - **Line 1:** `X52 Pro Config`
+    - **Line 2:** `Copyright 2026`
+    - **Line 3:** `Kyle D. Ross`
+  - **Active aircraft loaded:**
+    - **Line 1:** Pressed button `Description` (or `Ready` / `Unmapped`)
+    - **Line 2:** Active aircraft friendly name (`acf_ui_name`, fitted/truncated to 16 characters)
+    - **Line 3:** Blank
 - The **MODE `1` / `2` / `3`** indicator at the top of the MFD is controlled in hardware by the rotary switch; the **`SHIFT`** indicator is controlled by software via `0xfd`.
 - The **Clock / Date / Stopwatch** section at the bottom of the MFD runs in controller firmware once initialized (`0xc0`–`0xc8`), synchronized on connect and on minute rollover.
 

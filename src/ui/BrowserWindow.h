@@ -86,6 +86,12 @@ private:
     static const char* OnDiscardConfig(XPLMWindowID inWindowID,
                                        const char* inJSON,
                                        void* inRefcon);
+    static const char* OnGetLegalText(XPLMWindowID inWindowID,
+                                      const char* inJSON,
+                                      void* inRefcon);
+    static const char* OnOpenExternalUrl(XPLMWindowID inWindowID,
+                                         const char* inJSON,
+                                         void* inRefcon);
 
     std::string m_uiHtmlPath;
     BrowserBridge& m_bridge;

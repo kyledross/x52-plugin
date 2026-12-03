@@ -90,7 +90,6 @@ void RefreshMfdDisplay() {
         return;
     }
     gPresenter->UpdateDisplay(
-        gDevice->CurrentMode(),
         gDevice->IsPinkyShifted(),
         gEngine->IsClutchEngaged(),
         gEngine->ActiveAircraftConfig().aircraftName,
@@ -111,7 +110,7 @@ void ApplyLoadedAircraft(const x52::aircraft::AircraftIdentity& identity) {
             }
         }
         gEngine->SetAircraftConfig(std::move(emptyCfg));
-        gLastActionDesc = "No Aircraft";
+        gLastActionDesc.clear();
         if (gBrowserWindow) {
             gBrowserWindow->NotifyAircraftChanged();
         }

@@ -62,6 +62,7 @@
   ];
 
   const RULE_OPS = ["==", "!=", ">", ">=", "<", "<="];
+  const DONATE_URL = "https://buymeacoffee.com/kyledross";
 
   let buttonsMeta = FALLBACK_BUTTONS;
   let ledsMeta = FALLBACK_LEDS;
@@ -105,6 +106,8 @@
   let acPointerInPopup = false;
   let acItems = [];
   let acOnPick = null;
+  let legalTextLoaded = false;
+  let legalTextLoading = false;
 
   const hasBridge = () => Boolean(window.xplane && typeof window.xplane.getInitialState === "function");
 
@@ -1344,6 +1347,73 @@
     renderMappingsTable(highlightedIndex);
   }
 
+  async function loadLegalTextIfNeeded() {
+    if (legalTextLoaded || legalTextLoading) {
+      return;
+    }
+    const viewer = document.getElementById("about-legal-text");
+    if (!viewer) {
+      return;
+    }
+    legalTextLoading = true;
+    try {
+      if (window.xplane && typeof window.xplane.getLegalText === "function") {
+        const res = await window.xplane.getLegalText({});
+        if (res && res.ok && typeof res.text === "string") {
+          viewer.value = res.text;
+          legalTextLoaded = true;
+        } else {
+          viewer.value = (res && res.error) || "License and notice files could not be loaded.";
+        }
+      } else {
+        const files = ["LICENSE", "LICENSES", "NOTICE"];
+        const sections = [];
+        for (const name of files) {
+          try {
+            const resp = await fetch("../" + name);
+            if (!resp.ok) continue;
+            const raw = (await resp.text()).replace(/\r/g, "").replace(/[ \t\n]+$/, "");
+            if (raw) {
+              sections.push(
+                "================================================================================\n" +
+                name + "\n" +
+                "================================================================================\n\n" +
+                raw
+              );
+            }
+          } catch (_err) {
+            // Standalone file:// origins may block fetch; handled below.
+          }
+        }
+        if (sections.length > 0) {
+          viewer.value = sections.join("\n\n\n");
+          legalTextLoaded = true;
+        } else {
+          viewer.value = "LICENSE, LICENSES, and NOTICE are loaded automatically when running inside X-Plane.";
+        }
+      }
+    } catch (err) {
+      viewer.value = "Failed to load license and notice files: " + String(err);
+    } finally {
+      legalTextLoading = false;
+    }
+  }
+
+  async function openExternalDonateUrl(event) {
+    if (event) {
+      event.preventDefault();
+    }
+    if (window.xplane && typeof window.xplane.openExternalUrl === "function") {
+      try {
+        await window.xplane.openExternalUrl({ url: DONATE_URL });
+      } catch (err) {
+        setStatusText("Failed to open link: " + String(err), true);
+      }
+      return;
+    }
+    window.open(DONATE_URL, "_blank", "noopener,noreferrer");
+  }
+
   function activateTab(tabName) {
     activeTab = tabName;
     hideAutocomplete();
@@ -1356,6 +1426,9 @@
     document.querySelectorAll(".tab-panel").forEach((p) => {
       p.classList.toggle("active", p.id === "tab-" + tabName);
     });
+    if (tabName === "about") {
+      loadLegalTextIfNeeded();
+    }
     updateLivePollSchedule();
   }
 
@@ -1449,6 +1522,15 @@
     document.querySelectorAll(".tab").forEach((tab) => {
       tab.addEventListener("click", () => activateTab(tab.getAttribute("data-tab")));
     });
+
+    const qrBtn = document.getElementById("about-qr-button");
+    if (qrBtn) {
+      qrBtn.addEventListener("click", openExternalDonateUrl);
+    }
+    const donateLink = document.getElementById("about-donate-link");
+    if (donateLink) {
+      donateLink.addEventListener("click", openExternalDonateUrl);
+    }
 
     populateOffsetSelect(document.getElementById("clock2-offset"));
     populateOffsetSelect(document.getElementById("clock3-offset"));
@@ -1677,6 +1759,13 @@
         if (Array.isArray(state.savedAircraft)) savedAircraft = state.savedAircraft;
         if (state.aircraftConfig) draftConfig = state.aircraftConfig;
         if (state.globalSettings) draftGlobal = state.globalSettings;
+        if (typeof state.version === "string" && state.version) {
+          const versionEl = document.getElementById("about-version");
+          if (versionEl) {
+            versionEl.textContent = "v" + state.version;
+            versionEl.classList.remove("hidden");
+          }
+        }
         applyStatus(state);
         renderAll(false);
         const stats = state.catalogStats || {};

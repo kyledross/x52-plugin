@@ -44,6 +44,7 @@ public:
     explicit ConfigRepository(std::filesystem::path pluginRoot,
                               xp::IXPlaneApi* logger = nullptr);
 
+    const std::filesystem::path& PluginRoot() const { return m_pluginRoot; }
     const std::filesystem::path& MappingsDir() const { return m_mappingsDir; }
     const std::filesystem::path& SettingsPath() const { return m_settingsPath; }
 

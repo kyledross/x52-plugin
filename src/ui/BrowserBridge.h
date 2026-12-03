@@ -55,6 +55,7 @@ public:
     std::string HandleCopyFromAircraft(std::string_view jsonStr) const;
     std::string HandleSaveConfig(std::string_view jsonStr);
     std::string HandleDiscardConfig();
+    std::string HandleGetLegalText() const;
 
     void RestoreSavedHardware();
 
@@ -63,6 +64,7 @@ public:
     std::string BuildWindowVisibilityEventJson(bool visible) const;
 
     static std::string PathToFileUrl(std::string_view path);
+    static bool IsAllowedExternalUrl(std::string_view url);
 
 private:
     struct CachedDataRef {

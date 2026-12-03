@@ -202,7 +202,7 @@ Resources/plugins/x52-plugin/
   - **Execution via `IXPlaneApi`:** `command_once`, `command_hold`, `set_dataref`, `adjust_dataref`, and `adjust_dataref_with_wrap`.
 - **`ClutchController`:** Implements momentary hold vs. latched toggle on Clutch (`30`), disengaging cleanly if reconfigured from latched to momentary while released.
 - **`MfdPresenter`:**
-  - Formats 3×16 lines with UTF-8 transliteration (Line 1: Mode/Shift/Clutch; Line 2: pressed button `Description` or `Ready`/`Unmapped`; Line 3: `acf_ui_name`).
+  - Formats 3×16 lines with UTF-8 transliteration (startup/no aircraft: `X52 Pro Config` / `Copyright 2026` / `Kyle D. Ross`; with aircraft loaded: Line 1 pressed button `Description` or `Ready`/`Unmapped`, Line 2 `acf_ui_name`, Line 3 blank).
   - Syncs `SHIFT` icon (`0xfd`), Clutch blink (`0xb4`), Clock 1/2/3 (`0xc0`–`0xc2`), and UTC Date (`0xc4`, `0xc8`, accounting for UTC vs. local day offsets in Simulator Clock mode), and restores centered power-up MFD text with LEDs off on shutdown.
 - **`LedController`:**
   - Evaluates ordered per-LED DataRef rules at 20 Hz with cached DataRef handles, mode filtering, 2 Hz software blinking, and ~5.5 Hz rapid LED identification while configuring an LED card in the UI.
@@ -222,6 +222,8 @@ Resources/plugins/x52-plugin/
   - `copyFromAircraft(req)` — copies another aircraft's mappings (and optionally MFD/LED settings and rules) into the current draft.
   - `saveConfig(req)` — persists per-aircraft JSON + `settings.json`, updates runtime controllers, and applies to hardware.
   - `discardConfig()` — restores saved state and reverts hardware MFD/LEDs; closing the window pushes `windowVisibility` (`visible: false`) to pause live polling and reset unsaved UI drafts in lockstep with hardware revert.
+  - `getLegalText()` — reads and concatenates `LICENSE`, `LICENSES`, and `NOTICE` from the plugin root for the **About** tab's scrolling readonly viewer.
+  - `openExternalUrl(req)` — validates `https://` URLs and launches the host browser via detached `xdg-open` (used by the **About** tab's donation link and QR code).
 
 ---
 

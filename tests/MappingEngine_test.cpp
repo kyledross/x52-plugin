@@ -396,13 +396,21 @@ TEST(MfdPresenterTest, FormatsDisplayAndDeduplicatesClockSync) {
     NiceMock<x52::testing::MockXPlaneApi> xp;
     MfdPresenter presenter(dev);
 
-    EXPECT_CALL(dev, SetMfdLine(0, "MODE 2 [SHIFT]")).Times(1);
-    EXPECT_CALL(dev, SetMfdLine(1, "Landing Gear Up")).Times(1);
-    EXPECT_CALL(dev, SetMfdLine(2, "Cessna Skyhawk (")).Times(1);
+    EXPECT_CALL(dev, SetMfdLine(0, "Landing Gear Up")).Times(1);
+    EXPECT_CALL(dev, SetMfdLine(1, "Cessna Skyhawk (")).Times(1);
+    EXPECT_CALL(dev, SetMfdLine(2, "")).Times(1);
     EXPECT_CALL(dev, SetShiftIndicator(true)).Times(1);
     EXPECT_CALL(dev, SetBlinkIndicator(false)).Times(1);
 
-    presenter.UpdateDisplay(2, true, false, "Cessna Skyhawk (G1000)", "Landing Gear Up");
+    presenter.UpdateDisplay(true, false, "Cessna Skyhawk (G1000)", "Landing Gear Up");
+
+    EXPECT_CALL(dev, SetMfdLine(0, "X52 Pro Config")).Times(1);
+    EXPECT_CALL(dev, SetMfdLine(1, "Copyright 2026")).Times(1);
+    EXPECT_CALL(dev, SetMfdLine(2, "Kyle D. Ross")).Times(1);
+    EXPECT_CALL(dev, SetShiftIndicator(false)).Times(1);
+    EXPECT_CALL(dev, SetBlinkIndicator(false)).Times(1);
+
+    presenter.UpdateDisplay(false, false, "", "");
 
     aircraft::GlobalSettings gs;
     gs.clockSource = aircraft::ClockSource::System;
