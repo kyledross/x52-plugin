@@ -23,6 +23,12 @@ namespace x52::engine {
 
 namespace {
 
+constexpr double kScrollStartPauseSec = 1.0;
+constexpr double kScrollCharsPerSec = 2.0;
+constexpr double kScrollStepIntervalSec = 1.0 / kScrollCharsPerSec;
+constexpr double kScrollEndPauseSec = 2.0;
+constexpr double kScrollTimeEpsilon = 1e-6;
+
 bool ClockEquals(const X52ClockConfig& a, const X52ClockConfig& b) {
     return a.clock1Hour == b.clock1Hour &&
            a.clock1Minute == b.clock1Minute &&
@@ -45,8 +51,8 @@ bool DateEquals(const X52DateConfig& a, const X52DateConfig& b) {
 MfdPresenter::MfdPresenter(IX52Device& device)
     : m_device(device) {}
 
-std::string MfdPresenter::FitLine(std::string_view text) {
-    return SanitizeMfdText(text, kMfdLineChars);
+std::string MfdPresenter::SanitizeFullLine(std::string_view text) {
+    return SanitizeMfdText(text, std::string::npos);
 }
 
 std::string MfdPresenter::CenterLine(std::string_view text) {
@@ -60,6 +66,13 @@ std::string MfdPresenter::CenterLine(std::string_view text) {
     centered.append(padLeft, ' ');
     centered.append(clean);
     return centered;
+}
+
+std::string MfdPresenter::VisibleWindow(const LineScrollState& line) {
+    if (line.fullText.size() <= kMfdLineChars) {
+        return line.fullText;
+    }
+    return line.fullText.substr(line.offset, kMfdLineChars);
 }
 
 void MfdPresenter::ApplyAircraftLighting(const aircraft::AircraftConfig& config) {
@@ -78,9 +91,62 @@ void MfdPresenter::ApplyShutdownState() {
     }
     m_device.SetShiftIndicator(false);
     m_device.SetBlinkIndicator(false);
-    m_device.SetMfdLine(0, CenterLine("X52 Professional"));
-    m_device.SetMfdLine(1, CenterLine("Space/Flight"));
-    m_device.SetMfdLine(2, CenterLine("H.O.T.A.S."));
+    SetLine(0, CenterLine("X52 Professional"));
+    SetLine(1, CenterLine("Space/Flight"));
+    SetLine(2, CenterLine("H.O.T.A.S."));
+}
+
+void MfdPresenter::SetLine(uint8_t lineIndex, std::string_view text) {
+    if (lineIndex >= kMfdLines) {
+        return;
+    }
+    LineScrollState& line = m_lines[lineIndex];
+    std::string sanitized = SanitizeFullLine(text);
+    if (line.fullText != sanitized) {
+        line.fullText = std::move(sanitized);
+        line.offset = 0;
+        line.cycleElapsedSec = 0.0;
+    }
+    m_device.SetMfdLine(lineIndex, VisibleWindow(line));
+}
+
+void MfdPresenter::Update(float elapsedSec) {
+    if (!std::isfinite(elapsedSec) || elapsedSec <= 0.0f) {
+        return;
+    }
+
+    for (uint8_t i = 0; i < kMfdLines; ++i) {
+        LineScrollState& line = m_lines[i];
+        if (line.fullText.size() <= kMfdLineChars) {
+            continue;
+        }
+
+        const std::size_t maxOffset = line.fullText.size() - kMfdLineChars;
+        const double scrollPhaseSec = static_cast<double>(maxOffset - 1) * kScrollStepIntervalSec;
+        const double cycleSec = kScrollStartPauseSec + scrollPhaseSec + kScrollEndPauseSec;
+
+        line.cycleElapsedSec += static_cast<double>(elapsedSec);
+        if (line.cycleElapsedSec >= cycleSec) {
+            line.cycleElapsedSec = std::fmod(line.cycleElapsedSec, cycleSec);
+        }
+        if (line.cycleElapsedSec + kScrollTimeEpsilon >= cycleSec) {
+            line.cycleElapsedSec = 0.0;
+        }
+
+        std::size_t nextOffset = 0;
+        if (line.cycleElapsedSec + kScrollTimeEpsilon >= kScrollStartPauseSec) {
+            const double afterStart =
+                line.cycleElapsedSec + kScrollTimeEpsilon - kScrollStartPauseSec;
+            const auto steps = static_cast<std::size_t>(
+                std::floor(afterStart / kScrollStepIntervalSec));
+            nextOffset = std::min(maxOffset, std::size_t{1} + steps);
+        }
+
+        if (nextOffset != line.offset) {
+            line.offset = nextOffset;
+            m_device.SetMfdLine(i, VisibleWindow(line));
+        }
+    }
 }
 
 void MfdPresenter::UpdateDisplay(bool shifted,
@@ -88,17 +154,13 @@ void MfdPresenter::UpdateDisplay(bool shifted,
                                  std::string_view aircraftName,
                                  std::string_view actionDescription) {
     if (aircraftName.empty()) {
-        m_device.SetMfdLine(0, FitLine("X52 Pro Config"));
-        m_device.SetMfdLine(1, FitLine("Copyright 2026"));
-        m_device.SetMfdLine(2, FitLine("Kyle D. Ross"));
+        SetLine(0, "X52 Pro Config");
+        SetLine(1, "Copyright 2026");
+        SetLine(2, "Kyle D. Ross");
     } else {
-        const std::string line1 = FitLine(actionDescription.empty() ? "Ready" : actionDescription);
-        const std::string line2 = FitLine(aircraftName);
-        const std::string line3 = clutchActive ? FitLine("[Clutch]") : "";
-
-        m_device.SetMfdLine(0, line1);
-        m_device.SetMfdLine(1, line2);
-        m_device.SetMfdLine(2, line3);
+        SetLine(0, actionDescription.empty() ? "Ready" : actionDescription);
+        SetLine(1, aircraftName);
+        SetLine(2, clutchActive ? "[Clutch]" : "");
     }
     m_device.SetShiftIndicator(shifted);
     m_device.SetBlinkIndicator(clutchActive);

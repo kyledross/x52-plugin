@@ -172,6 +172,10 @@ float FlightLoopCallback(float inElapsedSinceLastCall,
         return -1.0f;
     }
 
+    if (gPrevConnected && gDevice->IsConnected()) {
+        gPresenter->Update(inElapsedSinceLastCall);
+    }
+
     PollAircraftIfNeeded(inCounter, false);
 
     if (gCommandFetcher && gCatalog) {

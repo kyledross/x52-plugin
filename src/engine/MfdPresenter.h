@@ -20,6 +20,9 @@
 #include "hardware/IX52Device.h"
 #include "xplane/IXPlaneApi.h"
 
+#include <array>
+#include <cstddef>
+#include <cstdint>
 #include <ctime>
 #include <optional>
 #include <string>
@@ -38,6 +41,9 @@ public:
     void ApplyAircraftLighting(const aircraft::AircraftConfig& config);
     void ApplyShutdownState();
 
+    void SetLine(uint8_t lineIndex, std::string_view text);
+    void Update(float elapsedSec);
+
     void UpdateDisplay(bool shifted,
                        bool clutchActive,
                        std::string_view aircraftName,
@@ -49,10 +55,18 @@ public:
                           bool force = false);
 
 private:
-    static std::string FitLine(std::string_view text);
+    struct LineScrollState {
+        std::string fullText;
+        std::size_t offset = 0;
+        double cycleElapsedSec = 0.0;
+    };
+
+    static std::string SanitizeFullLine(std::string_view text);
     static std::string CenterLine(std::string_view text);
+    static std::string VisibleWindow(const LineScrollState& line);
 
     IX52Device& m_device;
+    std::array<LineScrollState, kMfdLines> m_lines{};
     void* m_zuluSecRef = nullptr;
     void* m_localSecRef = nullptr;
     void* m_dateDaysRef = nullptr;

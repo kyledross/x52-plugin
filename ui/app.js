@@ -1256,7 +1256,6 @@
       const tdDesc = document.createElement("td");
       const inpDesc = document.createElement("input");
       inpDesc.type = "text";
-      inpDesc.maxLength = 16;
       inpDesc.placeholder = "MFD label";
       inpDesc.value = row.description || "";
       inpDesc.addEventListener("input", () => {
