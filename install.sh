@@ -236,7 +236,7 @@ chmod 755 "$DEST_DIR/uninstall.sh"
 
 echo "Installed plugin files to $DEST_DIR"
 
-# Install udev rule for non-root access to Saitek/Logitech X52 Pro (06a3:0762)
+# Install udev rule for non-root access to Saitek/Logitech X52 Pro (06a3:0762) and /dev/uinput
 if [[ "$SKIP_UDEV" == false && -f "$UDEV_SRC" ]]; then
     if [[ -f "$UDEV_DEST" ]] && cmp -s "$UDEV_SRC" "$UDEV_DEST"; then
         echo "udev rules already up to date at $UDEV_DEST"
@@ -244,14 +244,14 @@ if [[ "$SKIP_UDEV" == false && -f "$UDEV_SRC" ]]; then
         install_udev=true
         if [[ "$NON_INTERACTIVE" == false ]]; then
             echo ""
-            read -r -p "Install udev rules to $UDEV_DEST for non-root X52 Pro access? [Y/n]: " udev_confirm
+            read -r -p "Install udev rules to $UDEV_DEST for non-root X52 Pro and virtual mouse (/dev/uinput) access? [Y/n]: " udev_confirm
             if [[ -n "$udev_confirm" && ! "$udev_confirm" =~ ^[Yy]$ ]]; then
                 install_udev=false
             fi
         fi
 
         if [[ "$install_udev" == true ]]; then
-            run_privileged sh -c 'install -m 644 "$1" "$2" && udevadm control --reload-rules && (udevadm trigger --subsystem-match=usb --subsystem-match=hidraw || true)' _ "$UDEV_SRC" "$UDEV_DEST"
+            run_privileged sh -c 'install -m 644 "$1" "$2" && (modprobe uinput 2>/dev/null || true) && udevadm control --reload-rules && (udevadm trigger --subsystem-match=usb --subsystem-match=hidraw || true) && (udevadm trigger --subsystem-match=misc --sysname-match=uinput || true)' _ "$UDEV_SRC" "$UDEV_DEST"
             echo "Installed udev rules to $UDEV_DEST"
             echo "Note: Unplug and replug the X52 Pro (or log out/in) if permissions do not take effect immediately."
         else

@@ -186,7 +186,7 @@ if [[ "$SKIP_UDEV" == false && -f "$UDEV_DEST" ]]; then
     fi
 
     if [[ "$remove_udev" == true ]]; then
-        run_privileged sh -c 'rm -f "$1" && udevadm control --reload-rules && (udevadm trigger --subsystem-match=usb --subsystem-match=hidraw || true)' _ "$UDEV_DEST"
+        run_privileged sh -c 'rm -f "$1" && udevadm control --reload-rules && (udevadm trigger --subsystem-match=usb --subsystem-match=hidraw || true) && (udevadm trigger --subsystem-match=misc --sysname-match=uinput || true)' _ "$UDEV_DEST"
         echo "Removed udev rules from $UDEV_DEST"
     else
         echo "Left udev rules at $UDEV_DEST"

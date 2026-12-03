@@ -63,6 +63,7 @@
 
   const RULE_OPS = ["==", "!=", ">", ">=", "<", "<="];
   const DONATE_URL = "https://buymeacoffee.com/kyledross";
+  const MOUSE_CLICK_BUTTON_ID = 15;
 
   let buttonsMeta = FALLBACK_BUTTONS;
   let ledsMeta = FALLBACK_LEDS;
@@ -87,7 +88,15 @@
       clock3_24h: true,
       date_format: "MMDDYY",
     },
+    mouse: {
+      enabled: true,
+      speed: 20,
+      deadzone: 1,
+      invert_x: false,
+      invert_y: false,
+    },
   };
+  let mouseStatus = { available: false, error: "" };
   let isDirty = false;
   let isWindowVisible = true;
   let highlightedIndex = -1;
@@ -203,6 +212,51 @@
       shiftBadge.textContent = status.shifted ? "Shift: On" : "Shift: Off";
       shiftBadge.className = status.shifted ? "pill" : "pill muted";
     }
+    if (status.mouseStatus && typeof status.mouseStatus === "object") {
+      mouseStatus = {
+        available: Boolean(status.mouseStatus.available),
+        error: typeof status.mouseStatus.error === "string" ? status.mouseStatus.error : "",
+      };
+      renderMouseStatus();
+    }
+  }
+
+  function ensureMouseObject() {
+    if (!draftGlobal.mouse || typeof draftGlobal.mouse !== "object") {
+      draftGlobal.mouse = {
+        enabled: true,
+        speed: 20,
+        deadzone: 1,
+        invert_x: false,
+        invert_y: false,
+      };
+    }
+    return draftGlobal.mouse;
+  }
+
+  function renderMouseStatus() {
+    const errBanner = document.getElementById("mouse-error-banner");
+    const statusHint = document.getElementById("mouse-status-hint");
+    const enabled = ensureMouseObject().enabled !== false;
+
+    if (errBanner) {
+      const showErr = enabled && Boolean(mouseStatus.error);
+      errBanner.textContent = showErr ? mouseStatus.error : "";
+      errBanner.classList.toggle("hidden", !showErr);
+    }
+    if (statusHint) {
+      if (!enabled) {
+        statusHint.textContent = "Virtual mouse status: Disabled";
+      } else if (!hasBridge()) {
+        statusHint.textContent = "Virtual mouse status: Standalone preview mode";
+      } else if (mouseStatus.available) {
+        statusHint.textContent = "Virtual mouse status: Active (/dev/uinput)";
+      } else if (mouseStatus.error) {
+        statusHint.textContent = "Virtual mouse status: Unavailable (see error above)";
+      } else {
+        statusHint.textContent = "Virtual mouse status: Ready";
+      }
+    }
   }
 
   function populateOffsetSelect(selectEl) {
@@ -266,6 +320,25 @@
     document.getElementById("clock2-24h").checked = clk.clock2_24h !== false;
     document.getElementById("clock3-offset").value = String(clk.clock3_offset_minutes || 0);
     document.getElementById("clock3-24h").checked = clk.clock3_24h !== false;
+
+    const mouse = ensureMouseObject();
+    const mouseEnabled = mouse.enabled !== false;
+    const speed = typeof mouse.speed === "number" ? mouse.speed : 20;
+    const deadzone = typeof mouse.deadzone === "number" ? mouse.deadzone : 1;
+
+    document.getElementById("mouse-enabled").checked = mouseEnabled;
+    document.getElementById("mouse-speed").value = String(speed);
+    document.getElementById("mouse-speed-val").textContent = String(speed);
+    document.getElementById("mouse-deadzone").value = String(deadzone);
+    document.getElementById("mouse-deadzone-val").textContent = String(deadzone);
+    document.getElementById("mouse-invert-x").checked = Boolean(mouse.invert_x);
+    document.getElementById("mouse-invert-y").checked = Boolean(mouse.invert_y);
+
+    document.getElementById("mouse-speed").disabled = !mouseEnabled;
+    document.getElementById("mouse-deadzone").disabled = !mouseEnabled;
+    document.getElementById("mouse-invert-x").disabled = !mouseEnabled;
+    document.getElementById("mouse-invert-y").disabled = !mouseEnabled;
+    renderMouseStatus();
   }
 
   function ensureLedsObject() {
@@ -1055,7 +1128,10 @@
     tbody.innerHTML = "";
 
     const dupes = duplicateKeySet();
-    const mappableButtons = buttonsMeta.filter((b) => !b.modifier);
+    const mouseEmulationEnabled = ensureMouseObject().enabled !== false;
+    const mappableButtons = buttonsMeta.filter(
+      (b) => !b.modifier && !(mouseEmulationEnabled && b.id === MOUSE_CLICK_BUTTON_ID)
+    );
     let highlightedRowEl = null;
     let visibleCount = 0;
 
@@ -1076,7 +1152,10 @@
       // Button
       const tdBtn = document.createElement("td");
       const selBtn = document.createElement("select");
-      mappableButtons.forEach((b) => {
+      const rowOptions = mappableButtons.some((b) => b.id === row.button)
+        ? mappableButtons
+        : [...mappableButtons, ...(buttonsMeta.filter((b) => b.id === row.button))];
+      rowOptions.forEach((b) => {
         const opt = document.createElement("option");
         opt.value = String(b.id);
         opt.textContent = b.id + ": " + b.name;
@@ -1630,6 +1709,35 @@
     bindGlobalChange("clock2-24h", (el) => { draftGlobal.clock.clock2_24h = el.checked; });
     bindGlobalChange("clock3-offset", (el) => { draftGlobal.clock.clock3_offset_minutes = Number(el.value); });
     bindGlobalChange("clock3-24h", (el) => { draftGlobal.clock.clock3_24h = el.checked; });
+
+    document.getElementById("mouse-enabled").addEventListener("change", (e) => {
+      ensureMouseObject().enabled = e.target.checked;
+      renderMfdAndGlobal();
+      renderMappingsTable();
+      markDirty(true);
+      scheduleHardwarePreview();
+    });
+
+    const mouseSpeedSlider = document.getElementById("mouse-speed");
+    mouseSpeedSlider.addEventListener("input", () => {
+      const val = Number(mouseSpeedSlider.value);
+      document.getElementById("mouse-speed-val").textContent = String(val);
+      ensureMouseObject().speed = val;
+      markDirty(true);
+      scheduleHardwarePreview();
+    });
+
+    const mouseDeadzoneSlider = document.getElementById("mouse-deadzone");
+    mouseDeadzoneSlider.addEventListener("input", () => {
+      const val = Number(mouseDeadzoneSlider.value);
+      document.getElementById("mouse-deadzone-val").textContent = String(val);
+      ensureMouseObject().deadzone = val;
+      markDirty(true);
+      scheduleHardwarePreview();
+    });
+
+    bindGlobalChange("mouse-invert-x", (el) => { ensureMouseObject().invert_x = el.checked; });
+    bindGlobalChange("mouse-invert-y", (el) => { ensureMouseObject().invert_y = el.checked; });
 
     document.getElementById("tab-leds").addEventListener("mousedown", (e) => {
       if (!e.target.closest(".led-card") && expandedLeds.size === 0) {

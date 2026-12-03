@@ -22,6 +22,7 @@
 #include "engine/LedController.h"
 #include "engine/MappingEngine.h"
 #include "engine/MfdPresenter.h"
+#include "engine/MouseController.h"
 #include "hardware/IX52Device.h"
 #include "xplane/IXPlaneApi.h"
 
@@ -44,7 +45,8 @@ public:
                   engine::LedController& ledController,
                   catalog::SimulatorCatalog& catalog,
                   xp::IXPlaneApi& xplane,
-                  aircraft::GlobalSettings& globalSettings);
+                  aircraft::GlobalSettings& globalSettings,
+                  engine::MouseController* mouseController = nullptr);
 
     std::string HandleGetInitialState() const;
     std::string HandleSearchCommands(std::string_view jsonStr) const;
@@ -73,6 +75,7 @@ private:
     };
 
     nlohmann::json BuildSavedAircraftJson() const;
+    nlohmann::json BuildMouseStatusJson() const;
     static nlohmann::json BuildButtonMetadataJson();
     static nlohmann::json BuildLedMetadataJson();
 
@@ -84,6 +87,7 @@ private:
     catalog::SimulatorCatalog& m_catalog;
     xp::IXPlaneApi& m_xplane;
     aircraft::GlobalSettings& m_globalSettings;
+    engine::MouseController* m_mouseController = nullptr;
     mutable std::unordered_map<std::string, CachedDataRef> m_readDataRefCache;
 };
 

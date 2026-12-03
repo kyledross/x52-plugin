@@ -56,6 +56,9 @@ public:
     int CurrentMode() const override;
     bool IsPinkyShifted() const override;
     bool IsClutchPressed() const override;
+    uint8_t MouseStickX() const override;
+    uint8_t MouseStickY() const override;
+    bool IsMouseClickPressed() const override;
 
     std::vector<X52ButtonEvent> DrainEvents() override;
 
@@ -101,6 +104,9 @@ private:
     std::atomic<int> m_currentMode{1};
     std::atomic<bool> m_pinkyShifted{false};
     std::atomic<bool> m_clutchPressed{false};
+    std::atomic<uint8_t> m_mouseX{kMouseAxisCenter};
+    std::atomic<uint8_t> m_mouseY{kMouseAxisCenter};
+    std::atomic<bool> m_mouseClickPressed{false};
 
     mutable std::mutex m_errorMutex;
     std::string m_connectionError;

@@ -149,6 +149,10 @@ struct X52ControlTransfer {
     uint16_t value = 0;
 };
 
+inline constexpr uint8_t kMouseAxisMin = 0;
+inline constexpr uint8_t kMouseAxisMax = 15;
+inline constexpr uint8_t kMouseAxisCenter = 7;
+
 /**
  * @brief Decoded input state from one X52 Pro 15-byte HID report.
  */
@@ -157,6 +161,9 @@ struct X52InputState {
     int mode = 1;
     bool pinkyPressed = false;
     bool clutchPressed = false;
+    uint8_t mouseX = kMouseAxisCenter;
+    uint8_t mouseY = kMouseAxisCenter;
+    bool mouseClickPressed = false;
 };
 
 /**

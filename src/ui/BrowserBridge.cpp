@@ -67,7 +67,8 @@ BrowserBridge::BrowserBridge(IX52Device& device,
                              engine::LedController& ledController,
                              catalog::SimulatorCatalog& catalog,
                              xp::IXPlaneApi& xplane,
-                             aircraft::GlobalSettings& globalSettings)
+                             aircraft::GlobalSettings& globalSettings,
+                             engine::MouseController* mouseController)
     : m_device(device),
       m_repository(repository),
       m_engine(engine),
@@ -75,7 +76,8 @@ BrowserBridge::BrowserBridge(IX52Device& device,
       m_ledController(ledController),
       m_catalog(catalog),
       m_xplane(xplane),
-      m_globalSettings(globalSettings) {}
+      m_globalSettings(globalSettings),
+      m_mouseController(mouseController) {}
 
 std::string BrowserBridge::HandleGetInitialState() const {
     const auto& cfg = m_engine.ActiveAircraftConfig();
@@ -87,6 +89,7 @@ std::string BrowserBridge::HandleGetInitialState() const {
         {"version", "0.3.0"},
         {"aircraftConfig", cfg.ToJson()},
         {"globalSettings", m_globalSettings.ToJson()},
+        {"mouseStatus", BuildMouseStatusJson()},
         {"savedAircraft", BuildSavedAircraftJson()},
         {"buttons", BuildButtonMetadataJson()},
         {"leds", BuildLedMetadataJson()},
@@ -268,6 +271,9 @@ std::string BrowserBridge::HandlePreviewHardware(std::string_view jsonStr) {
         const aircraft::GlobalSettings previewGlobal =
             aircraft::GlobalSettings::FromJson(req["globalSettings"]);
         m_presenter.SyncClockAndDate(previewGlobal, m_xplane, std::time(nullptr), true);
+        if (m_mouseController) {
+            m_mouseController->SetSettings(previewGlobal.mouse);
+        }
     }
 
     return nlohmann::json{{"ok", true}}.dump();
@@ -304,6 +310,9 @@ std::string BrowserBridge::HandleSaveConfig(std::string_view jsonStr) {
         }
         m_globalSettings = nextGlobal;
         m_engine.SetGlobalSettings(m_globalSettings);
+        if (m_mouseController) {
+            m_mouseController->SetSettings(m_globalSettings.mouse);
+        }
     }
 
     if (req.contains("aircraftConfig") && req["aircraftConfig"].is_object()) {
@@ -352,6 +361,9 @@ void BrowserBridge::RestoreSavedHardware() {
     m_ledController.SetConfig(m_engine.ActiveAircraftConfig());
     m_ledController.Update(0.0f, m_device.CurrentMode(), true);
     m_presenter.SyncClockAndDate(m_globalSettings, m_xplane, std::time(nullptr), true);
+    if (m_mouseController) {
+        m_mouseController->SetSettings(m_globalSettings.mouse);
+    }
 }
 
 std::string BrowserBridge::BuildStatusEventJson() const {
@@ -362,6 +374,7 @@ std::string BrowserBridge::BuildStatusEventJson() const {
         {"connectionError", m_device.ConnectionError()},
         {"mode", m_device.CurrentMode()},
         {"shifted", m_device.IsPinkyShifted()},
+        {"mouseStatus", BuildMouseStatusJson()},
         {"aircraftName", cfg.aircraftName},
         {"aircraftRelativePath", cfg.aircraftRelativePath},
     };
@@ -487,6 +500,19 @@ nlohmann::json BrowserBridge::BuildSavedAircraftJson() const {
         });
     }
     return arr;
+}
+
+nlohmann::json BrowserBridge::BuildMouseStatusJson() const {
+    if (!m_mouseController) {
+        return nlohmann::json{
+            {"available", false},
+            {"error", ""},
+        };
+    }
+    return nlohmann::json{
+        {"available", m_mouseController->IsAvailable()},
+        {"error", m_mouseController->StatusError()},
+    };
 }
 
 nlohmann::json BrowserBridge::BuildButtonMetadataJson() {

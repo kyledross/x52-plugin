@@ -504,5 +504,43 @@ TEST(AircraftDetectorTest, EmitsOnlyOnChange) {
     EXPECT_EQ(switched->relativePath, "Aircraft/F16.acf");
 }
 
+TEST(MappingEngineTest, SuppressesMouseClickButtonWhenMouseEmulationEnabled) {
+    NiceMock<x52::testing::MockXPlaneApi> xp;
+    MappingEngine engine(xp);
+
+    int cmdToken = 1;
+    aircraft::AircraftConfig cfg;
+    cfg.mappings.push_back(aircraft::ButtonMapping{
+        .button = static_cast<int>(X52Button::MouseClick),
+        .mode = 1,
+        .shifted = false,
+        .description = "Legacy Click",
+        .type = aircraft::MappingBehavior::CommandOnce,
+        .target = "sim/test/click",
+        .value = std::nullopt,
+        .min = std::nullopt,
+        .max = std::nullopt,
+    });
+    engine.SetAircraftConfig(cfg);
+
+    // Enabled by default: MouseClick is reserved for mouse emulation and not dispatched.
+    EXPECT_CALL(xp, CommandOnce(_)).Times(0);
+    const auto suppressed = engine.HandleButtonEvent(
+        {static_cast<int>(X52Button::MouseClick), true, 1, false});
+    EXPECT_FALSE(suppressed.matched);
+    EXPECT_TRUE(suppressed.mfdDescription.empty());
+
+    // When mouse emulation is disabled, MouseClick behaves as a normal mapped button.
+    aircraft::GlobalSettings gs{};
+    gs.mouse.enabled = false;
+    engine.SetGlobalSettings(gs);
+    EXPECT_CALL(xp, FindCommand("sim/test/click")).WillOnce(Return(&cmdToken));
+    EXPECT_CALL(xp, CommandOnce(&cmdToken)).Times(1);
+    const auto dispatched = engine.HandleButtonEvent(
+        {static_cast<int>(X52Button::MouseClick), true, 1, false});
+    EXPECT_TRUE(dispatched.matched);
+    EXPECT_EQ(dispatched.mfdDescription, "Legacy Click");
+}
+
 } // namespace
 } // namespace x52::engine

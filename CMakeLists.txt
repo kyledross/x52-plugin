@@ -80,6 +80,9 @@ add_library(x52_hardware STATIC
     src/hardware/IX52Device.h
     src/hardware/X52Device.cpp
     src/hardware/X52Device.h
+    src/hardware/IVirtualMouse.h
+    src/hardware/UinputVirtualMouse.cpp
+    src/hardware/UinputVirtualMouse.h
 )
 target_include_directories(x52_hardware PUBLIC
     ${CMAKE_CURRENT_SOURCE_DIR}/src
@@ -112,6 +115,8 @@ add_library(x52_core STATIC
     src/engine/MappingEngine.h
     src/engine/MfdPresenter.cpp
     src/engine/MfdPresenter.h
+    src/engine/MouseController.cpp
+    src/engine/MouseController.h
     src/ui/BrowserBridge.cpp
     src/ui/BrowserBridge.h
     src/xplane/IXPlaneApi.h
@@ -175,6 +180,7 @@ add_executable(x52plugin_tests
     tests/ConfigRepository_test.cpp
     tests/LedController_test.cpp
     tests/MappingEngine_test.cpp
+    tests/MouseController_test.cpp
     tests/SimulatorCatalog_test.cpp
     tests/BrowserBridge_test.cpp
 )

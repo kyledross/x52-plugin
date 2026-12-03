@@ -74,6 +74,7 @@ private:
     aircraft::AircraftConfig m_config;
     ClutchController m_clutch;
     bool m_uiSuppressed = false;
+    bool m_mouseEmulationEnabled = true;
     std::unordered_map<int, void*> m_activeHoldCommands;
     std::unordered_map<std::string, void*> m_commandCache;
     std::unordered_map<std::string, CachedDataRef> m_dataRefCache;

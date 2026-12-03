@@ -18,4 +18,7 @@ ACTION=="remove", GOTO="x52pro_rules_end"
 SUBSYSTEM=="usb", ATTRS{idVendor}=="06a3", ATTRS{idProduct}=="0762", MODE="0664", GROUP="input", TAG+="uaccess"
 SUBSYSTEM=="hidraw", ATTRS{idVendor}=="06a3", ATTRS{idProduct}=="0762", MODE="0660", GROUP="input", TAG+="uaccess"
 
+# Virtual mouse support for throttle ministick emulation
+SUBSYSTEM=="misc", KERNEL=="uinput", MODE="0660", GROUP="input", TAG+="uaccess"
+
 LABEL="x52pro_rules_end"

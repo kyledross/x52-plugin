@@ -89,6 +89,9 @@ public:
     virtual int CurrentMode() const = 0;
     virtual bool IsPinkyShifted() const = 0;
     virtual bool IsClutchPressed() const = 0;
+    virtual uint8_t MouseStickX() const { return kMouseAxisCenter; }
+    virtual uint8_t MouseStickY() const { return kMouseAxisCenter; }
+    virtual bool IsMouseClickPressed() const { return false; }
 
     virtual std::vector<X52ButtonEvent> DrainEvents() = 0;
 

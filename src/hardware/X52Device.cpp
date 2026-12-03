@@ -100,6 +100,18 @@ bool X52Device::IsClutchPressed() const {
     return m_clutchPressed.load(std::memory_order_relaxed);
 }
 
+uint8_t X52Device::MouseStickX() const {
+    return m_mouseX.load(std::memory_order_relaxed);
+}
+
+uint8_t X52Device::MouseStickY() const {
+    return m_mouseY.load(std::memory_order_relaxed);
+}
+
+bool X52Device::IsMouseClickPressed() const {
+    return m_mouseClickPressed.load(std::memory_order_relaxed);
+}
+
 std::vector<X52ButtonEvent> X52Device::DrainEvents() {
     std::lock_guard<std::mutex> lock(m_eventMutex);
     std::vector<X52ButtonEvent> drained;
@@ -248,6 +260,9 @@ void X52Device::HidReaderLoop() {
             m_hidConnected.store(false, std::memory_order_relaxed);
             m_pinkyShifted.store(false, std::memory_order_relaxed);
             m_clutchPressed.store(false, std::memory_order_relaxed);
+            m_mouseX.store(kMouseAxisCenter, std::memory_order_relaxed);
+            m_mouseY.store(kMouseAxisCenter, std::memory_order_relaxed);
+            m_mouseClickPressed.store(false, std::memory_order_relaxed);
             tracker.Reset();
             continue;
         }
@@ -267,6 +282,9 @@ void X52Device::HidReaderLoop() {
         m_currentMode.store(state.mode, std::memory_order_relaxed);
         m_pinkyShifted.store(state.pinkyPressed, std::memory_order_relaxed);
         m_clutchPressed.store(state.clutchPressed, std::memory_order_relaxed);
+        m_mouseX.store(state.mouseX, std::memory_order_relaxed);
+        m_mouseY.store(state.mouseY, std::memory_order_relaxed);
+        m_mouseClickPressed.store(state.mouseClickPressed, std::memory_order_relaxed);
 
         if (!batchEvents.empty()) {
             std::lock_guard<std::mutex> lock(m_eventMutex);

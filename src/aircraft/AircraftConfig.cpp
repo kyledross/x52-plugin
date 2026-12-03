@@ -374,6 +374,13 @@ nlohmann::json GlobalSettings::ToJson() const {
             {"clock3_24h", clock3Is24h},
             {"date_format", DateFormatName(dateFormat)},
         }},
+        {"mouse", {
+            {"enabled", mouse.enabled},
+            {"speed", std::clamp(mouse.speed, kMouseSpeedMin, kMouseSpeedMax)},
+            {"deadzone", std::clamp(mouse.deadzone, kMouseDeadzoneMin, kMouseDeadzoneMax)},
+            {"invert_x", mouse.invertX},
+            {"invert_y", mouse.invertY},
+        }},
     };
 }
 
@@ -399,6 +406,17 @@ GlobalSettings GlobalSettings::FromJson(const nlohmann::json& j) {
         if (c.contains("date_format") && c["date_format"].is_string()) {
             ParseDateFormatName(c["date_format"].get<std::string>(), s.dateFormat);
         }
+    }
+
+    if (j.contains("mouse") && j["mouse"].is_object()) {
+        const auto& m = j["mouse"];
+        s.mouse.enabled = m.value("enabled", true);
+        s.mouse.speed = std::clamp(m.value("speed", kMouseSpeedDefault), kMouseSpeedMin, kMouseSpeedMax);
+        s.mouse.deadzone = std::clamp(m.value("deadzone", kMouseDeadzoneDefault),
+                                      kMouseDeadzoneMin,
+                                      kMouseDeadzoneMax);
+        s.mouse.invertX = m.value("invert_x", false);
+        s.mouse.invertY = m.value("invert_y", false);
     }
 
     return s;

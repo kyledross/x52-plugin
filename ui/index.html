@@ -38,6 +38,7 @@
     <button class="tab active" data-tab="buttons" role="tab">Buttons</button>
     <button class="tab" data-tab="mfd" role="tab">MFD</button>
     <button class="tab" data-tab="leds" role="tab">LEDs</button>
+    <button class="tab" data-tab="mouse" role="tab">Mouse</button>
     <button class="tab" data-tab="about" role="tab">About</button>
   </nav>
 
@@ -182,6 +183,56 @@
       </div>
 
       <div id="led-grid" class="led-grid"></div>
+    </section>
+
+    <section id="tab-mouse" class="tab-panel">
+      <div id="mouse-error-banner" class="error-banner hidden" role="alert"></div>
+
+      <div class="grid-two">
+        <div class="card">
+          <h2>Mouse Emulation (Global)</h2>
+          <label class="checkbox-row">
+            <input id="mouse-enabled" type="checkbox" checked>
+            <span>Enable Throttle Ministick Mouse Emulation</span>
+          </label>
+          <p class="hint">
+            Uses the throttle ministick to move the mouse pointer and the adjacent Mouse Click button as a normal left mouse click.
+          </p>
+          <p id="mouse-status-hint" class="hint">Virtual mouse status: Initializing...</p>
+        </div>
+
+        <div class="card">
+          <h2>Pointer Response</h2>
+          <div class="slider-row">
+            <label for="mouse-speed">Pointer Speed</label>
+            <input id="mouse-speed" type="range" min="1" max="100" value="20">
+            <span id="mouse-speed-val" class="mono-val">20</span>
+          </div>
+          <div class="slider-row">
+            <label for="mouse-deadzone">Center Deadzone</label>
+            <input id="mouse-deadzone" type="range" min="0" max="4" value="1">
+            <span id="mouse-deadzone-val" class="mono-val">1</span>
+          </div>
+          <p class="hint">
+            Changes preview live so you can test pointer feel with the ministick immediately. Click Save to keep or Discard to revert.
+          </p>
+        </div>
+
+        <div class="card span-two">
+          <h2>Axis Direction</h2>
+          <label class="checkbox-row">
+            <input id="mouse-invert-x" type="checkbox">
+            <span>Invert Horizontal Axis (X)</span>
+          </label>
+          <label class="checkbox-row">
+            <input id="mouse-invert-y" type="checkbox">
+            <span>Invert Vertical Axis (Y)</span>
+          </label>
+          <div class="info-banner" style="margin-top: 12px; margin-bottom: 0;">
+            <strong>Tip:</strong> Leave the X52 Pro ministick axes set to <strong>None</strong> in X-Plane's Joystick settings so the stick only controls the mouse pointer. When enabled, the adjacent Mouse Click button is reserved for left-click and is not mapped in the Buttons tab.
+          </div>
+        </div>
+      </div>
     </section>
 
     <section id="tab-about" class="tab-panel">

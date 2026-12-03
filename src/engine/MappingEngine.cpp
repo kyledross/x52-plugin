@@ -126,8 +126,17 @@ const MappingEngine::CachedDataRef& MappingEngine::ResolveDataRef(const std::str
 void MappingEngine::SetGlobalSettings(const aircraft::GlobalSettings& settings) {
     const bool wasEngaged = m_clutch.IsEngaged();
     m_clutch.Configure(settings.clutchEnabled, settings.clutchLatched);
+    m_mouseEmulationEnabled = settings.mouse.enabled;
     if (!wasEngaged && m_clutch.IsEngaged()) {
         ReleaseAllHeldCommands();
+    } else if (m_mouseEmulationEnabled) {
+        const auto it = m_activeHoldCommands.find(static_cast<int>(X52Button::MouseClick));
+        if (it != m_activeHoldCommands.end()) {
+            if (it->second) {
+                m_xplane.CommandEnd(it->second);
+            }
+            m_activeHoldCommands.erase(it);
+        }
     }
 }
 
@@ -167,6 +176,10 @@ ButtonActionResult MappingEngine::HandleButtonEvent(const X52ButtonEvent& event)
     }
 
     if (IsModifierButton(event.button)) {
+        return result;
+    }
+
+    if (m_mouseEmulationEnabled && event.button == static_cast<int>(X52Button::MouseClick)) {
         return result;
     }
 

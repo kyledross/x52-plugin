@@ -32,6 +32,9 @@ public:
     MOCK_METHOD(int, CurrentMode, (), (const, override));
     MOCK_METHOD(bool, IsPinkyShifted, (), (const, override));
     MOCK_METHOD(bool, IsClutchPressed, (), (const, override));
+    MOCK_METHOD(uint8_t, MouseStickX, (), (const, override));
+    MOCK_METHOD(uint8_t, MouseStickY, (), (const, override));
+    MOCK_METHOD(bool, IsMouseClickPressed, (), (const, override));
 
     MOCK_METHOD(std::vector<X52ButtonEvent>, DrainEvents, (), (override));
 

@@ -295,5 +295,34 @@ TEST_F(ConfigRepositoryTest, LogsCorruptJsonWithoutCreatingDuplicateHashedStub) 
     EXPECT_EQ(fileCount, 1u);
 }
 
+TEST_F(ConfigRepositoryTest, PersistsMouseSettingsAndPreservesDefaultsWhenMissing) {
+    // Backward compatibility: legacy settings.json without a "mouse" section loads defaults.
+    const auto legacy = GlobalSettings::FromJson(nlohmann::json{
+        {"schema_version", 1},
+        {"clutch", {{"enabled", true}, {"latched", false}}},
+    });
+    EXPECT_TRUE(legacy.mouse.enabled);
+    EXPECT_EQ(legacy.mouse.speed, kMouseSpeedDefault);
+    EXPECT_EQ(legacy.mouse.deadzone, kMouseDeadzoneDefault);
+    EXPECT_FALSE(legacy.mouse.invertX);
+    EXPECT_FALSE(legacy.mouse.invertY);
+
+    ConfigRepository repo(m_tempDir);
+    GlobalSettings settings{};
+    settings.mouse.enabled = false;
+    settings.mouse.speed = 82;
+    settings.mouse.deadzone = 2;
+    settings.mouse.invertX = true;
+    settings.mouse.invertY = true;
+    ASSERT_TRUE(repo.SaveGlobalSettings(settings));
+
+    const GlobalSettings reloaded = repo.LoadGlobalSettings();
+    EXPECT_FALSE(reloaded.mouse.enabled);
+    EXPECT_EQ(reloaded.mouse.speed, 82);
+    EXPECT_EQ(reloaded.mouse.deadzone, 2);
+    EXPECT_TRUE(reloaded.mouse.invertX);
+    EXPECT_TRUE(reloaded.mouse.invertY);
+}
+
 } // namespace
 } // namespace x52::aircraft

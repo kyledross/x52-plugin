@@ -15,6 +15,7 @@
  */
 
 #include "ui/BrowserBridge.h"
+#include "MockVirtualMouse.h"
 #include "MockX52Device.h"
 #include "MockXPlaneApi.h"
 
@@ -390,6 +391,72 @@ TEST_F(BrowserBridgeTest, ConcatenatesLegalFilesAndValidatesExternalUrls) {
     EXPECT_FALSE(BrowserBridge::IsAllowedExternalUrl("javascript:alert(1)"));
     EXPECT_FALSE(BrowserBridge::IsAllowedExternalUrl("https://example.com/with space"));
     EXPECT_FALSE(BrowserBridge::IsAllowedExternalUrl("https://"));
+}
+
+TEST_F(BrowserBridgeTest, PreviewsSavesAndDiscardsMouseSettings) {
+    NiceMock<x52::testing::MockX52Device> dev;
+    NiceMock<x52::testing::MockVirtualMouse> mouse;
+    NiceMock<x52::testing::MockXPlaneApi> xp;
+
+    ON_CALL(mouse, IsOpen()).WillByDefault(Return(true));
+    ON_CALL(mouse, LastError()).WillByDefault(Return(std::string{}));
+
+    aircraft::ConfigRepository repo(m_tempDir);
+    aircraft::GlobalSettings globalSettings = repo.LoadGlobalSettings();
+    engine::MappingEngine engine(xp);
+    engine::MfdPresenter presenter(dev);
+    engine::LedController ledController(dev, xp);
+    engine::MouseController mouseController(dev, mouse);
+    mouseController.SetSettings(globalSettings.mouse);
+    catalog::SimulatorCatalog catalog;
+
+    BrowserBridge bridge(
+        dev, repo, engine, presenter, ledController, catalog, xp, globalSettings, &mouseController);
+
+    const auto initJson = nlohmann::json::parse(bridge.HandleGetInitialState());
+    EXPECT_TRUE(initJson["mouseStatus"]["available"].get<bool>());
+    EXPECT_EQ(initJson["globalSettings"]["mouse"]["speed"], aircraft::kMouseSpeedDefault);
+
+    // Live preview updates MouseController immediately without modifying saved globalSettings
+    bridge.HandlePreviewHardware(R"({
+        "globalSettings": {
+            "mouse": {
+                "enabled": true,
+                "speed": 90,
+                "deadzone": 3,
+                "invert_x": true,
+                "invert_y": false
+            }
+        }
+    })");
+    EXPECT_EQ(mouseController.Settings().speed, 90);
+    EXPECT_EQ(mouseController.Settings().deadzone, 3);
+    EXPECT_TRUE(mouseController.Settings().invertX);
+    EXPECT_EQ(globalSettings.mouse.speed, aircraft::kMouseSpeedDefault);
+
+    // Discard reverts MouseController back to saved globalSettings
+    bridge.HandleDiscardConfig();
+    EXPECT_EQ(mouseController.Settings().speed, aircraft::kMouseSpeedDefault);
+    EXPECT_EQ(mouseController.Settings().deadzone, aircraft::kMouseDeadzoneDefault);
+    EXPECT_FALSE(mouseController.Settings().invertX);
+
+    // Save persists new mouse settings and updates MouseController
+    const auto saveRes = nlohmann::json::parse(bridge.HandleSaveConfig(R"({
+        "globalSettings": {
+            "mouse": {
+                "enabled": true,
+                "speed": 75,
+                "deadzone": 2,
+                "invert_x": false,
+                "invert_y": true
+            }
+        }
+    })"));
+    EXPECT_TRUE(saveRes["ok"].get<bool>());
+    EXPECT_EQ(globalSettings.mouse.speed, 75);
+    EXPECT_EQ(mouseController.Settings().speed, 75);
+    EXPECT_EQ(mouseController.Settings().deadzone, 2);
+    EXPECT_TRUE(mouseController.Settings().invertY);
 }
 
 } // namespace

@@ -1,0 +1,260 @@
+/*
+ * Copyright 2026 Kyle D. Ross
+ *
+ * Licensed under the Apache License, Version 2.0 (the "License");
+ * you may not use this file except in compliance with the License.
+ * You may obtain a copy of the License at
+ *
+ *     http://www.apache.org/licenses/LICENSE-2.0
+ *
+ * Unless required by applicable law or agreed to in writing, software
+ * distributed under the License is distributed on an "AS IS" BASIS,
+ * WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+ * See the License for the specific language governing permissions and
+ * limitations under the License.
+ */
+
+#include "engine/MouseController.h"
+
+#include <algorithm>
+#include <chrono>
+#include <cmath>
+
+namespace x52::engine {
+
+namespace {
+
+constexpr auto kTickInterval = std::chrono::milliseconds(10); // 100 Hz
+constexpr auto kIdleInterval = std::chrono::milliseconds(100);
+constexpr double kAxisCenter = 7.5;
+constexpr double kResponseExponent = 1.5;
+constexpr double kMinPixelsPerSec = 100.0;
+constexpr double kMaxPixelsPerSec = 1800.0;
+constexpr double kMaxStepDtSeconds = 0.05;
+
+} // namespace
+
+MouseController::MouseController(IX52Device& device, IVirtualMouse& virtualMouse)
+    : m_device(device),
+      m_virtualMouse(virtualMouse) {}
+
+MouseController::~MouseController() {
+    Stop();
+}
+
+void MouseController::Start() {
+    std::lock_guard<std::mutex> lock(m_mutex);
+    if (m_running) {
+        return;
+    }
+    m_running = true;
+    m_openAttemptedFailed = false;
+    m_leftHeld = false;
+    m_accumX = 0.0;
+    m_accumY = 0.0;
+    m_workerThread = std::thread(&MouseController::WorkerLoop, this);
+}
+
+void MouseController::Stop() {
+    {
+        std::lock_guard<std::mutex> lock(m_mutex);
+        if (!m_running) {
+            return;
+        }
+        m_running = false;
+    }
+    m_cv.notify_all();
+
+    if (m_workerThread.joinable()) {
+        m_workerThread.join();
+    }
+
+    std::lock_guard<std::mutex> lock(m_mutex);
+    if (m_leftHeld) {
+        m_virtualMouse.SetLeftButton(false);
+        m_leftHeld = false;
+    }
+    m_accumX = 0.0;
+    m_accumY = 0.0;
+    m_virtualMouse.Close();
+}
+
+void MouseController::SetSettings(const aircraft::MouseSettings& settings) {
+    {
+        std::lock_guard<std::mutex> lock(m_mutex);
+        const bool reEnabled = !m_settings.enabled && settings.enabled;
+        m_settings.enabled = settings.enabled;
+        m_settings.speed = std::clamp(settings.speed, aircraft::kMouseSpeedMin, aircraft::kMouseSpeedMax);
+        m_settings.deadzone = std::clamp(settings.deadzone,
+                                         aircraft::kMouseDeadzoneMin,
+                                         aircraft::kMouseDeadzoneMax);
+        m_settings.invertX = settings.invertX;
+        m_settings.invertY = settings.invertY;
+
+        if (reEnabled) {
+            m_openAttemptedFailed = false;
+        }
+        if (!m_settings.enabled) {
+            if (m_leftHeld) {
+                m_virtualMouse.SetLeftButton(false);
+                m_leftHeld = false;
+            }
+            m_accumX = 0.0;
+            m_accumY = 0.0;
+            m_virtualMouse.Close();
+        }
+    }
+    m_cv.notify_all();
+}
+
+aircraft::MouseSettings MouseController::Settings() const {
+    std::lock_guard<std::mutex> lock(m_mutex);
+    return m_settings;
+}
+
+bool MouseController::IsEnabled() const {
+    std::lock_guard<std::mutex> lock(m_mutex);
+    return m_settings.enabled;
+}
+
+bool MouseController::IsAvailable() const {
+    return m_virtualMouse.IsOpen();
+}
+
+std::string MouseController::StatusError() const {
+    return m_virtualMouse.LastError();
+}
+
+double MouseController::ComputeAxisNormalized(uint8_t rawValue, int deadzone, bool invert) {
+    const uint8_t clampedRaw = std::min(rawValue, kMouseAxisMax);
+    const int clampedDz = std::clamp(deadzone, aircraft::kMouseDeadzoneMin, aircraft::kMouseDeadzoneMax);
+
+    const double offset = static_cast<double>(clampedRaw) - kAxisCenter;
+    const double dzRadius = 0.5 + static_cast<double>(clampedDz);
+    const double mag = std::abs(offset);
+    if (mag <= dzRadius) {
+        return 0.0;
+    }
+
+    const double span = kAxisCenter - dzRadius;
+    if (span <= 0.0) {
+        return 0.0;
+    }
+
+    const double linear = std::clamp((mag - dzRadius) / span, 0.0, 1.0);
+    const double curved = std::pow(linear, kResponseExponent);
+    double signedVal = (offset < 0.0) ? -curved : curved;
+    if (invert) {
+        signedVal = -signedVal;
+    }
+    return signedVal;
+}
+
+double MouseController::SpeedToPixelsPerSecond(int speed) {
+    const int clamped = std::clamp(speed, aircraft::kMouseSpeedMin, aircraft::kMouseSpeedMax);
+    const double t = static_cast<double>(clamped - aircraft::kMouseSpeedMin) /
+                     static_cast<double>(aircraft::kMouseSpeedMax - aircraft::kMouseSpeedMin);
+    return kMinPixelsPerSec + t * (kMaxPixelsPerSec - kMinPixelsPerSec);
+}
+
+void MouseController::Step(double dtSeconds) {
+    std::lock_guard<std::mutex> lock(m_mutex);
+
+    if (!m_settings.enabled) {
+        if (m_leftHeld) {
+            m_virtualMouse.SetLeftButton(false);
+            m_leftHeld = false;
+        }
+        m_accumX = 0.0;
+        m_accumY = 0.0;
+        if (m_virtualMouse.IsOpen()) {
+            m_virtualMouse.Close();
+        }
+        return;
+    }
+
+    if (!m_virtualMouse.IsOpen()) {
+        if (m_openAttemptedFailed) {
+            return;
+        }
+        if (!m_virtualMouse.Open()) {
+            m_openAttemptedFailed = true;
+            return;
+        }
+    }
+
+    if (!m_device.IsConnected()) {
+        if (m_leftHeld) {
+            m_virtualMouse.SetLeftButton(false);
+            m_leftHeld = false;
+        }
+        m_accumX = 0.0;
+        m_accumY = 0.0;
+        return;
+    }
+
+    const bool clickPressed = m_device.IsMouseClickPressed();
+    if (clickPressed != m_leftHeld) {
+        m_virtualMouse.SetLeftButton(clickPressed);
+        m_leftHeld = clickPressed;
+    }
+
+    const double clampedDt = std::clamp(dtSeconds, 0.0, kMaxStepDtSeconds);
+    if (clampedDt <= 0.0) {
+        return;
+    }
+
+    const double normX = ComputeAxisNormalized(m_device.MouseStickX(), m_settings.deadzone, m_settings.invertX);
+    const double normY = ComputeAxisNormalized(m_device.MouseStickY(), m_settings.deadzone, m_settings.invertY);
+
+    if (normX == 0.0) {
+        m_accumX = 0.0;
+    }
+    if (normY == 0.0) {
+        m_accumY = 0.0;
+    }
+    if (normX == 0.0 && normY == 0.0) {
+        return;
+    }
+
+    const double pxPerSec = SpeedToPixelsPerSecond(m_settings.speed);
+    m_accumX += normX * pxPerSec * clampedDt;
+    m_accumY += normY * pxPerSec * clampedDt;
+
+    const int dx = static_cast<int>(std::trunc(m_accumX));
+    const int dy = static_cast<int>(std::trunc(m_accumY));
+    m_accumX -= static_cast<double>(dx);
+    m_accumY -= static_cast<double>(dy);
+
+    if (dx != 0 || dy != 0) {
+        m_virtualMouse.MoveRelative(dx, dy);
+    }
+}
+
+void MouseController::WorkerLoop() {
+    auto lastTick = std::chrono::steady_clock::now();
+
+    while (true) {
+        bool shouldTickFast = false;
+        {
+            std::unique_lock<std::mutex> lock(m_mutex);
+            if (!m_running) {
+                break;
+            }
+            shouldTickFast = m_settings.enabled && !m_openAttemptedFailed && m_device.IsConnected();
+            const auto waitDuration = shouldTickFast ? kTickInterval : kIdleInterval;
+            m_cv.wait_for(lock, waitDuration, [this] { return !m_running; });
+            if (!m_running) {
+                break;
+            }
+        }
+
+        const auto now = std::chrono::steady_clock::now();
+        const double dt = std::chrono::duration<double>(now - lastTick).count();
+        lastTick = now;
+
+        Step(dt);
+    }
+}
+
+} // namespace x52::engine

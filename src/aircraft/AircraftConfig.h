@@ -127,6 +127,24 @@ bool ParseClockSource(std::string_view name, ClockSource& outSource);
 std::string_view DateFormatName(X52DateFormat fmt);
 bool ParseDateFormatName(std::string_view name, X52DateFormat& outFmt);
 
+inline constexpr int kMouseSpeedMin = 1;
+inline constexpr int kMouseSpeedMax = 100;
+inline constexpr int kMouseSpeedDefault = 20;
+inline constexpr int kMouseDeadzoneMin = 0;
+inline constexpr int kMouseDeadzoneMax = 4;
+inline constexpr int kMouseDeadzoneDefault = 1;
+
+/**
+ * @brief Throttle ministick mouse emulation preferences.
+ */
+struct MouseSettings {
+    bool enabled = true;
+    int speed = kMouseSpeedDefault;
+    int deadzone = kMouseDeadzoneDefault;
+    bool invertX = false;
+    bool invertY = false;
+};
+
 /**
  * @brief Global plugin preferences stored in settings.json.
  */
@@ -141,6 +159,7 @@ struct GlobalSettings {
     int clock3OffsetMinutes = 0;
     bool clock3Is24h = true;
     X52DateFormat dateFormat = X52DateFormat::MMDDYY;
+    MouseSettings mouse{};
 
     nlohmann::json ToJson() const;
     static GlobalSettings FromJson(const nlohmann::json& j);

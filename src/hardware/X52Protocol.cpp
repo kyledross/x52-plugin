@@ -295,6 +295,9 @@ bool ParseX52ProHidReport(std::span<const uint8_t> data,
 
     outState.pinkyPressed = BitSet(outState.buttonMask, X52Button::Pinky);
     outState.clutchPressed = BitSet(outState.buttonMask, X52Button::Clutch);
+    outState.mouseX = static_cast<uint8_t>(data[14] & 0x0Fu);
+    outState.mouseY = static_cast<uint8_t>((data[14] >> 4) & 0x0Fu);
+    outState.mouseClickPressed = BitSet(outState.buttonMask, X52Button::MouseClick);
     return true;
 }
 

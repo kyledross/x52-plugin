@@ -21,6 +21,8 @@
 #include "engine/LedController.h"
 #include "engine/MappingEngine.h"
 #include "engine/MfdPresenter.h"
+#include "engine/MouseController.h"
+#include "hardware/UinputVirtualMouse.h"
 #include "hardware/X52Device.h"
 #include "ui/BrowserBridge.h"
 #include "ui/BrowserWindow.h"
@@ -41,6 +43,8 @@ namespace {
 
 std::unique_ptr<x52::xp::XPlaneApiImpl> gXPlane;
 std::unique_ptr<x52::X52Device> gDevice;
+std::unique_ptr<x52::UinputVirtualMouse> gVirtualMouse;
+std::unique_ptr<x52::engine::MouseController> gMouseController;
 std::unique_ptr<x52::aircraft::ConfigRepository> gRepository;
 std::unique_ptr<x52::aircraft::AircraftDetector> gDetector;
 std::unique_ptr<x52::engine::MappingEngine> gEngine;
@@ -59,6 +63,8 @@ XPLMFlightLoopID gFlightLoopId = nullptr;
 
 bool gPrevConnected = false;
 std::string gPrevDeviceError;
+bool gPrevMouseAvailable = false;
+std::string gPrevMouseError;
 int gPrevMode = 1;
 bool gPrevShifted = false;
 bool gPrevClutch = false;
@@ -212,12 +218,26 @@ float FlightLoopCallback(float inElapsedSinceLastCall,
         }
     }
 
+    const bool mouseAvailable = gMouseController && gMouseController->IsAvailable();
+    const std::string mouseError = gMouseController ? gMouseController->StatusError() : std::string{};
+    bool mouseStatusChanged = (mouseAvailable != gPrevMouseAvailable || mouseError != gPrevMouseError);
+    if (mouseStatusChanged) {
+        gPrevMouseAvailable = mouseAvailable;
+        if (mouseError != gPrevMouseError) {
+            gPrevMouseError = mouseError;
+            if (!mouseError.empty()) {
+                gXPlane->LogError(mouseError);
+            }
+        }
+    }
+
     const int mode = gDevice->CurrentMode();
     const bool shifted = gDevice->IsPinkyShifted();
     bool stateChanged = (connected != gPrevConnected ||
                          mode != gPrevMode ||
                          shifted != gPrevShifted ||
-                         errorChanged);
+                         errorChanged ||
+                         mouseStatusChanged);
 
     if (connected && gLedController) {
         if (uiVisible) {
@@ -234,8 +254,11 @@ float FlightLoopCallback(float inElapsedSinceLastCall,
     const auto events = gDevice->DrainEvents();
     bool needMfdRefresh = justConnected;
 
+    const bool mouseEmulationEnabled = gMouseController && gMouseController->IsEnabled();
     for (const auto& ev : events) {
-        if (uiVisible && gBrowserWindow) {
+        const bool isEmulatedMouseClick =
+            mouseEmulationEnabled && ev.button == static_cast<int>(x52::X52Button::MouseClick);
+        if (uiVisible && gBrowserWindow && !isEmulatedMouseClick) {
             gBrowserWindow->NotifyButtonEvent(ev);
         }
 
@@ -276,6 +299,9 @@ float FlightLoopCallback(float inElapsedSinceLastCall,
 }
 
 void ShutdownHardware() {
+    if (gMouseController) {
+        gMouseController->Stop();
+    }
     if (gLedController) {
         gLedController->ClearIdentifyLed();
     }
@@ -287,6 +313,8 @@ void ShutdownHardware() {
     }
     gPrevConnected = false;
     gPrevDeviceError.clear();
+    gPrevMouseAvailable = false;
+    gPrevMouseError.clear();
     gPrevUiVisible = false;
 }
 
@@ -303,6 +331,8 @@ PLUGIN_API int XPluginStart(char* outName, char* outSig, char* outDesc) {
 
     gXPlane = std::make_unique<x52::xp::XPlaneApiImpl>();
     gDevice = std::make_unique<x52::X52Device>();
+    gVirtualMouse = std::make_unique<x52::UinputVirtualMouse>();
+    gMouseController = std::make_unique<x52::engine::MouseController>(*gDevice, *gVirtualMouse);
     gRepository = std::make_unique<x52::aircraft::ConfigRepository>(pluginRoot, gXPlane.get());
     gDetector = std::make_unique<x52::aircraft::AircraftDetector>(*gXPlane);
     gEngine = std::make_unique<x52::engine::MappingEngine>(*gXPlane);
@@ -313,10 +343,12 @@ PLUGIN_API int XPluginStart(char* outName, char* outSig, char* outDesc) {
 
     gGlobalSettings = gRepository->LoadGlobalSettings();
     gEngine->SetGlobalSettings(gGlobalSettings);
+    gMouseController->SetSettings(gGlobalSettings.mouse);
     LoadSimulatorCatalog();
 
     gBridge = std::make_unique<x52::ui::BrowserBridge>(
-        *gDevice, *gRepository, *gEngine, *gPresenter, *gLedController, *gCatalog, *gXPlane, gGlobalSettings);
+        *gDevice, *gRepository, *gEngine, *gPresenter, *gLedController, *gCatalog, *gXPlane,
+        gGlobalSettings, gMouseController.get());
     gBrowserWindow = std::make_unique<x52::ui::BrowserWindow>(
         (pluginRoot / "ui" / "index.html").string(), *gBridge);
 
@@ -361,6 +393,8 @@ PLUGIN_API void XPluginStop(void) {
         gCommandFetcher->Stop();
         gCommandFetcher.reset();
     }
+    gMouseController.reset();
+    gVirtualMouse.reset();
     gDevice.reset();
     gBridge.reset();
     gCatalog.reset();
@@ -375,6 +409,9 @@ PLUGIN_API void XPluginStop(void) {
 PLUGIN_API int XPluginEnable(void) {
     if (gDevice) {
         gDevice->Start();
+    }
+    if (gMouseController) {
+        gMouseController->Start();
     }
     if (gCommandFetcher) {
         gCommandFetcher->Start();

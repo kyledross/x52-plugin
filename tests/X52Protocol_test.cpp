@@ -56,12 +56,18 @@ TEST(X52ProtocolHidTest, DecodesButtonsAndModifiers) {
     report[12] |= 0x80u;
     // Main POV 1 in upper nibble of byte 13 should be ignored without affecting buttons.
     report[13] = 0x50u;
+    // Ministick X = 12 (low nibble), Y = 3 (high nibble) in byte 14.
+    report[14] = static_cast<uint8_t>((3u << 4) | 12u);
+    SetButtonBit(report, static_cast<int>(X52Button::MouseClick));
 
     X52InputState state{};
     ASSERT_TRUE(ParseX52ProHidReport(report, state, 1));
     EXPECT_EQ(state.mode, 2);
     EXPECT_TRUE(state.pinkyPressed);
     EXPECT_TRUE(state.clutchPressed);
+    EXPECT_EQ(state.mouseX, 12);
+    EXPECT_EQ(state.mouseY, 3);
+    EXPECT_TRUE(state.mouseClickPressed);
 
     EXPECT_NE(state.buttonMask & (uint64_t{1} << 0), 0u);
     EXPECT_NE(state.buttonMask & (uint64_t{1} << 5), 0u);
