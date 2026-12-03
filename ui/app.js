@@ -64,6 +64,9 @@
   const RULE_OPS = ["==", "!=", ">", ">=", "<", "<="];
   const DONATE_URL = "https://buymeacoffee.com/kyledross";
   const MOUSE_CLICK_BUTTON_ID = 15;
+  const SCROLL_DN_BUTTON_ID = 16;
+  const SCROLL_UP_BUTTON_ID = 17;
+  const SCROLL_PRESS_BUTTON_ID = 18;
 
   let buttonsMeta = FALLBACK_BUTTONS;
   let ledsMeta = FALLBACK_LEDS;
@@ -94,6 +97,8 @@
       deadzone: 1,
       invert_x: false,
       invert_y: false,
+      invert_scroll: false,
+      scroll_click_right_click: true,
     },
   };
   let mouseStatus = { available: false, error: "" };
@@ -229,6 +234,8 @@
         deadzone: 1,
         invert_x: false,
         invert_y: false,
+        invert_scroll: false,
+        scroll_click_right_click: true,
       };
     }
     return draftGlobal.mouse;
@@ -333,11 +340,15 @@
     document.getElementById("mouse-deadzone-val").textContent = String(deadzone);
     document.getElementById("mouse-invert-x").checked = Boolean(mouse.invert_x);
     document.getElementById("mouse-invert-y").checked = Boolean(mouse.invert_y);
+    document.getElementById("mouse-invert-scroll").checked = Boolean(mouse.invert_scroll);
+    document.getElementById("mouse-scroll-right-click").checked = mouse.scroll_click_right_click !== false;
 
     document.getElementById("mouse-speed").disabled = !mouseEnabled;
     document.getElementById("mouse-deadzone").disabled = !mouseEnabled;
     document.getElementById("mouse-invert-x").disabled = !mouseEnabled;
     document.getElementById("mouse-invert-y").disabled = !mouseEnabled;
+    document.getElementById("mouse-invert-scroll").disabled = !mouseEnabled;
+    document.getElementById("mouse-scroll-right-click").disabled = !mouseEnabled;
     renderMouseStatus();
   }
 
@@ -1128,9 +1139,18 @@
     tbody.innerHTML = "";
 
     const dupes = duplicateKeySet();
-    const mouseEmulationEnabled = ensureMouseObject().enabled !== false;
+    const mouseCfg = ensureMouseObject();
+    const mouseEmulationEnabled = mouseCfg.enabled !== false;
+    const scrollRightClickEnabled = mouseEmulationEnabled && mouseCfg.scroll_click_right_click !== false;
+    const isReservedByMouse = (btnId) => {
+      if (!mouseEmulationEnabled) return false;
+      if (btnId === MOUSE_CLICK_BUTTON_ID || btnId === SCROLL_DN_BUTTON_ID || btnId === SCROLL_UP_BUTTON_ID) {
+        return true;
+      }
+      return scrollRightClickEnabled && btnId === SCROLL_PRESS_BUTTON_ID;
+    };
     const mappableButtons = buttonsMeta.filter(
-      (b) => !b.modifier && !(mouseEmulationEnabled && b.id === MOUSE_CLICK_BUTTON_ID)
+      (b) => !b.modifier && !isReservedByMouse(b.id)
     );
     let highlightedRowEl = null;
     let visibleCount = 0;
@@ -1738,6 +1758,14 @@
 
     bindGlobalChange("mouse-invert-x", (el) => { ensureMouseObject().invert_x = el.checked; });
     bindGlobalChange("mouse-invert-y", (el) => { ensureMouseObject().invert_y = el.checked; });
+    bindGlobalChange("mouse-invert-scroll", (el) => { ensureMouseObject().invert_scroll = el.checked; });
+
+    document.getElementById("mouse-scroll-right-click").addEventListener("change", (e) => {
+      ensureMouseObject().scroll_click_right_click = e.target.checked;
+      renderMappingsTable();
+      markDirty(true);
+      scheduleHardwarePreview();
+    });
 
     document.getElementById("tab-leds").addEventListener("mousedown", (e) => {
       if (!e.target.closest(".led-card") && expandedLeds.size === 0) {

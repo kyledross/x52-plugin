@@ -33,7 +33,9 @@ public:
     virtual std::string LastError() const = 0;
 
     virtual void MoveRelative(int dx, int dy) = 0;
+    virtual void ScrollWheel(int delta) = 0;
     virtual void SetLeftButton(bool pressed) = 0;
+    virtual void SetRightButton(bool pressed) = 0;
 };
 
 } // namespace x52

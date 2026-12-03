@@ -143,6 +143,8 @@ struct MouseSettings {
     int deadzone = kMouseDeadzoneDefault;
     bool invertX = false;
     bool invertY = false;
+    bool invertScroll = false;
+    bool scrollClickRightClick = true;
 };
 
 /**

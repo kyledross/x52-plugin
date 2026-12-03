@@ -75,6 +75,7 @@ private:
     ClutchController m_clutch;
     bool m_uiSuppressed = false;
     bool m_mouseEmulationEnabled = true;
+    bool m_scrollClickRightClick = true;
     std::unordered_map<int, void*> m_activeHoldCommands;
     std::unordered_map<std::string, void*> m_commandCache;
     std::unordered_map<std::string, CachedDataRef> m_dataRefCache;

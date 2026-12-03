@@ -183,5 +183,69 @@ TEST(MouseControllerTest, StopsRetryingAfterOpenFailureUntilReEnabled) {
     EXPECT_EQ(controller.StatusError(), "Permission denied");
 }
 
+TEST(MouseControllerTest, EmitsScrollWheelAndOptionalRightClick) {
+    NiceMock<x52::testing::MockX52Device> dev;
+    NiceMock<x52::testing::MockVirtualMouse> mouse;
+
+    bool isOpen = false;
+    ON_CALL(mouse, IsOpen()).WillByDefault([&] { return isOpen; });
+    ON_CALL(mouse, Open()).WillByDefault([&] {
+        isOpen = true;
+        return true;
+    });
+    ON_CALL(mouse, Close()).WillByDefault([&] { isOpen = false; });
+
+    bool scrollPressed = false;
+    int pendingScroll = 0;
+    ON_CALL(dev, IsConnected()).WillByDefault(Return(true));
+    ON_CALL(dev, MouseStickX()).WillByDefault(Return(7));
+    ON_CALL(dev, MouseStickY()).WillByDefault(Return(7));
+    ON_CALL(dev, IsMouseClickPressed()).WillByDefault(Return(false));
+    ON_CALL(dev, IsScrollPressPressed()).WillByDefault([&] { return scrollPressed; });
+    ON_CALL(dev, DrainScrollWheelDelta()).WillByDefault([&] {
+        const int d = pendingScroll;
+        pendingScroll = 0;
+        return d;
+    });
+
+    MouseController controller(dev, mouse);
+    aircraft::MouseSettings settings{};
+    settings.enabled = true;
+    settings.invertScroll = false;
+    settings.scrollClickRightClick = false;
+    controller.SetSettings(settings);
+
+    // Normal scroll wheel emits positive delta up, negative delta down.
+    pendingScroll = 2;
+    EXPECT_CALL(mouse, ScrollWheel(2)).Times(1);
+    controller.Step(0.01);
+    ::testing::Mock::VerifyAndClearExpectations(&mouse);
+
+    // Inverted scroll flips sign.
+    settings.invertScroll = true;
+    controller.SetSettings(settings);
+    pendingScroll = 1;
+    EXPECT_CALL(mouse, ScrollWheel(-1)).Times(1);
+    controller.Step(0.01);
+    ::testing::Mock::VerifyAndClearExpectations(&mouse);
+
+    // When scrollClickRightClick is false, pressing ScrollPress does NOT emit right click.
+    scrollPressed = true;
+    EXPECT_CALL(mouse, SetRightButton(_)).Times(0);
+    controller.Step(0.01);
+    ::testing::Mock::VerifyAndClearExpectations(&mouse);
+
+    // Enabling scrollClickRightClick emits right click while held, and disabling releases it.
+    settings.scrollClickRightClick = true;
+    controller.SetSettings(settings);
+    EXPECT_CALL(mouse, SetRightButton(true)).Times(1);
+    controller.Step(0.01);
+    ::testing::Mock::VerifyAndClearExpectations(&mouse);
+
+    EXPECT_CALL(mouse, SetRightButton(false)).Times(1);
+    settings.scrollClickRightClick = false;
+    controller.SetSettings(settings);
+}
+
 } // namespace
 } // namespace x52::engine

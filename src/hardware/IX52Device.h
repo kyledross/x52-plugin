@@ -92,6 +92,8 @@ public:
     virtual uint8_t MouseStickX() const { return kMouseAxisCenter; }
     virtual uint8_t MouseStickY() const { return kMouseAxisCenter; }
     virtual bool IsMouseClickPressed() const { return false; }
+    virtual bool IsScrollPressPressed() const { return false; }
+    virtual int DrainScrollWheelDelta() { return 0; }
 
     virtual std::vector<X52ButtonEvent> DrainEvents() = 0;
 

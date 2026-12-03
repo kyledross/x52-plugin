@@ -48,6 +48,7 @@ public:
     void SetSettings(const aircraft::MouseSettings& settings);
     aircraft::MouseSettings Settings() const;
     bool IsEnabled() const;
+    bool IsScrollClickRightClickEnabled() const;
     bool IsAvailable() const;
     std::string StatusError() const;
 
@@ -80,6 +81,7 @@ private:
     bool m_running = false;
     bool m_openAttemptedFailed = false;
     bool m_leftHeld = false;
+    bool m_rightHeld = false;
     double m_accumX = 0.0;
     double m_accumY = 0.0;
 

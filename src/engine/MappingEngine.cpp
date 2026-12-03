@@ -127,15 +127,24 @@ void MappingEngine::SetGlobalSettings(const aircraft::GlobalSettings& settings) 
     const bool wasEngaged = m_clutch.IsEngaged();
     m_clutch.Configure(settings.clutchEnabled, settings.clutchLatched);
     m_mouseEmulationEnabled = settings.mouse.enabled;
+    m_scrollClickRightClick = settings.mouse.scrollClickRightClick;
     if (!wasEngaged && m_clutch.IsEngaged()) {
         ReleaseAllHeldCommands();
     } else if (m_mouseEmulationEnabled) {
-        const auto it = m_activeHoldCommands.find(static_cast<int>(X52Button::MouseClick));
-        if (it != m_activeHoldCommands.end()) {
-            if (it->second) {
-                m_xplane.CommandEnd(it->second);
+        auto releaseButton = [this](X52Button btn) {
+            const auto it = m_activeHoldCommands.find(static_cast<int>(btn));
+            if (it != m_activeHoldCommands.end()) {
+                if (it->second) {
+                    m_xplane.CommandEnd(it->second);
+                }
+                m_activeHoldCommands.erase(it);
             }
-            m_activeHoldCommands.erase(it);
+        };
+        releaseButton(X52Button::MouseClick);
+        releaseButton(X52Button::ScrollDn);
+        releaseButton(X52Button::ScrollUp);
+        if (m_scrollClickRightClick) {
+            releaseButton(X52Button::ScrollPress);
         }
     }
 }
@@ -179,7 +188,11 @@ ButtonActionResult MappingEngine::HandleButtonEvent(const X52ButtonEvent& event)
         return result;
     }
 
-    if (m_mouseEmulationEnabled && event.button == static_cast<int>(X52Button::MouseClick)) {
+    if (m_mouseEmulationEnabled &&
+        (event.button == static_cast<int>(X52Button::MouseClick) ||
+         event.button == static_cast<int>(X52Button::ScrollDn) ||
+         event.button == static_cast<int>(X52Button::ScrollUp) ||
+         (m_scrollClickRightClick && event.button == static_cast<int>(X52Button::ScrollPress)))) {
         return result;
     }
 

@@ -306,6 +306,8 @@ TEST_F(ConfigRepositoryTest, PersistsMouseSettingsAndPreservesDefaultsWhenMissin
     EXPECT_EQ(legacy.mouse.deadzone, kMouseDeadzoneDefault);
     EXPECT_FALSE(legacy.mouse.invertX);
     EXPECT_FALSE(legacy.mouse.invertY);
+    EXPECT_FALSE(legacy.mouse.invertScroll);
+    EXPECT_TRUE(legacy.mouse.scrollClickRightClick);
 
     ConfigRepository repo(m_tempDir);
     GlobalSettings settings{};
@@ -314,6 +316,8 @@ TEST_F(ConfigRepositoryTest, PersistsMouseSettingsAndPreservesDefaultsWhenMissin
     settings.mouse.deadzone = 2;
     settings.mouse.invertX = true;
     settings.mouse.invertY = true;
+    settings.mouse.invertScroll = true;
+    settings.mouse.scrollClickRightClick = false;
     ASSERT_TRUE(repo.SaveGlobalSettings(settings));
 
     const GlobalSettings reloaded = repo.LoadGlobalSettings();
@@ -322,6 +326,8 @@ TEST_F(ConfigRepositoryTest, PersistsMouseSettingsAndPreservesDefaultsWhenMissin
     EXPECT_EQ(reloaded.mouse.deadzone, 2);
     EXPECT_TRUE(reloaded.mouse.invertX);
     EXPECT_TRUE(reloaded.mouse.invertY);
+    EXPECT_TRUE(reloaded.mouse.invertScroll);
+    EXPECT_FALSE(reloaded.mouse.scrollClickRightClick);
 }
 
 } // namespace

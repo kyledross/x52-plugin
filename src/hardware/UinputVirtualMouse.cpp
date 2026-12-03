@@ -66,6 +66,7 @@ bool UinputVirtualMouse::Open() {
     if (::ioctl(fd, UI_SET_EVBIT, EV_REL) < 0) return failOpen("UI_SET_EVBIT EV_REL");
     if (::ioctl(fd, UI_SET_RELBIT, REL_X) < 0) return failOpen("UI_SET_RELBIT REL_X");
     if (::ioctl(fd, UI_SET_RELBIT, REL_Y) < 0) return failOpen("UI_SET_RELBIT REL_Y");
+    if (::ioctl(fd, UI_SET_RELBIT, REL_WHEEL) < 0) return failOpen("UI_SET_RELBIT REL_WHEEL");
 
     uinput_setup usetup{};
     usetup.id.bustype = BUS_USB;
@@ -79,6 +80,7 @@ bool UinputVirtualMouse::Open() {
 
     m_fd = fd;
     m_leftButtonDown = false;
+    m_rightButtonDown = false;
     m_lastError.clear();
     return true;
 }
@@ -91,9 +93,13 @@ void UinputVirtualMouse::Close() {
 
     if (m_leftButtonDown) {
         WriteEventLocked(EV_KEY, BTN_LEFT, 0);
-        WriteEventLocked(EV_SYN, SYN_REPORT, 0);
         m_leftButtonDown = false;
     }
+    if (m_rightButtonDown) {
+        WriteEventLocked(EV_KEY, BTN_RIGHT, 0);
+        m_rightButtonDown = false;
+    }
+    WriteEventLocked(EV_SYN, SYN_REPORT, 0);
 
     ::ioctl(m_fd, UI_DEV_DESTROY);
     ::close(m_fd);
@@ -129,6 +135,20 @@ void UinputVirtualMouse::MoveRelative(int dx, int dy) {
     WriteEventLocked(EV_SYN, SYN_REPORT, 0);
 }
 
+void UinputVirtualMouse::ScrollWheel(int delta) {
+    if (delta == 0) {
+        return;
+    }
+
+    std::lock_guard<std::mutex> lock(m_mutex);
+    if (m_fd < 0) {
+        return;
+    }
+
+    WriteEventLocked(EV_REL, REL_WHEEL, delta);
+    WriteEventLocked(EV_SYN, SYN_REPORT, 0);
+}
+
 void UinputVirtualMouse::SetLeftButton(bool pressed) {
     std::lock_guard<std::mutex> lock(m_mutex);
     if (m_fd < 0 || m_leftButtonDown == pressed) {
@@ -137,6 +157,17 @@ void UinputVirtualMouse::SetLeftButton(bool pressed) {
 
     m_leftButtonDown = pressed;
     WriteEventLocked(EV_KEY, BTN_LEFT, pressed ? 1 : 0);
+    WriteEventLocked(EV_SYN, SYN_REPORT, 0);
+}
+
+void UinputVirtualMouse::SetRightButton(bool pressed) {
+    std::lock_guard<std::mutex> lock(m_mutex);
+    if (m_fd < 0 || m_rightButtonDown == pressed) {
+        return;
+    }
+
+    m_rightButtonDown = pressed;
+    WriteEventLocked(EV_KEY, BTN_RIGHT, pressed ? 1 : 0);
     WriteEventLocked(EV_SYN, SYN_REPORT, 0);
 }
 

@@ -29,7 +29,9 @@ public:
     MOCK_METHOD(bool, IsOpen, (), (const, override));
     MOCK_METHOD(std::string, LastError, (), (const, override));
     MOCK_METHOD(void, MoveRelative, (int dx, int dy), (override));
+    MOCK_METHOD(void, ScrollWheel, (int delta), (override));
     MOCK_METHOD(void, SetLeftButton, (bool pressed), (override));
+    MOCK_METHOD(void, SetRightButton, (bool pressed), (override));
 };
 
 } // namespace x52::testing

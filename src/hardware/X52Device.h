@@ -59,6 +59,8 @@ public:
     uint8_t MouseStickX() const override;
     uint8_t MouseStickY() const override;
     bool IsMouseClickPressed() const override;
+    bool IsScrollPressPressed() const override;
+    int DrainScrollWheelDelta() override;
 
     std::vector<X52ButtonEvent> DrainEvents() override;
 
@@ -107,6 +109,8 @@ private:
     std::atomic<uint8_t> m_mouseX{kMouseAxisCenter};
     std::atomic<uint8_t> m_mouseY{kMouseAxisCenter};
     std::atomic<bool> m_mouseClickPressed{false};
+    std::atomic<bool> m_scrollPressPressed{false};
+    std::atomic<int> m_pendingScrollDelta{0};
 
     mutable std::mutex m_errorMutex;
     std::string m_connectionError;

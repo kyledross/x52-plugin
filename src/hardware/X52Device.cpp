@@ -112,6 +112,14 @@ bool X52Device::IsMouseClickPressed() const {
     return m_mouseClickPressed.load(std::memory_order_relaxed);
 }
 
+bool X52Device::IsScrollPressPressed() const {
+    return m_scrollPressPressed.load(std::memory_order_relaxed);
+}
+
+int X52Device::DrainScrollWheelDelta() {
+    return m_pendingScrollDelta.exchange(0, std::memory_order_relaxed);
+}
+
 std::vector<X52ButtonEvent> X52Device::DrainEvents() {
     std::lock_guard<std::mutex> lock(m_eventMutex);
     std::vector<X52ButtonEvent> drained;
@@ -263,6 +271,8 @@ void X52Device::HidReaderLoop() {
             m_mouseX.store(kMouseAxisCenter, std::memory_order_relaxed);
             m_mouseY.store(kMouseAxisCenter, std::memory_order_relaxed);
             m_mouseClickPressed.store(false, std::memory_order_relaxed);
+            m_scrollPressPressed.store(false, std::memory_order_relaxed);
+            m_pendingScrollDelta.store(0, std::memory_order_relaxed);
             tracker.Reset();
             continue;
         }
@@ -285,8 +295,23 @@ void X52Device::HidReaderLoop() {
         m_mouseX.store(state.mouseX, std::memory_order_relaxed);
         m_mouseY.store(state.mouseY, std::memory_order_relaxed);
         m_mouseClickPressed.store(state.mouseClickPressed, std::memory_order_relaxed);
+        m_scrollPressPressed.store(state.scrollPressPressed, std::memory_order_relaxed);
 
         if (!batchEvents.empty()) {
+            int scrollDelta = 0;
+            for (const auto& ev : batchEvents) {
+                if (ev.pressed) {
+                    if (ev.button == static_cast<int>(X52Button::ScrollDn)) {
+                        ++scrollDelta;
+                    } else if (ev.button == static_cast<int>(X52Button::ScrollUp)) {
+                        --scrollDelta;
+                    }
+                }
+            }
+            if (scrollDelta != 0) {
+                m_pendingScrollDelta.fetch_add(scrollDelta, std::memory_order_relaxed);
+            }
+
             std::lock_guard<std::mutex> lock(m_eventMutex);
             m_eventQueue.insert(m_eventQueue.end(), batchEvents.begin(), batchEvents.end());
         }

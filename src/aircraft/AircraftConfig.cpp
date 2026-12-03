@@ -380,6 +380,8 @@ nlohmann::json GlobalSettings::ToJson() const {
             {"deadzone", std::clamp(mouse.deadzone, kMouseDeadzoneMin, kMouseDeadzoneMax)},
             {"invert_x", mouse.invertX},
             {"invert_y", mouse.invertY},
+            {"invert_scroll", mouse.invertScroll},
+            {"scroll_click_right_click", mouse.scrollClickRightClick},
         }},
     };
 }
@@ -417,6 +419,8 @@ GlobalSettings GlobalSettings::FromJson(const nlohmann::json& j) {
                                       kMouseDeadzoneMax);
         s.mouse.invertX = m.value("invert_x", false);
         s.mouse.invertY = m.value("invert_y", false);
+        s.mouse.invertScroll = m.value("invert_scroll", false);
+        s.mouse.scrollClickRightClick = m.value("scroll_click_right_click", true);
     }
 
     return s;

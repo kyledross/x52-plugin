@@ -94,10 +94,11 @@ void MfdPresenter::UpdateDisplay(bool shifted,
     } else {
         const std::string line1 = FitLine(actionDescription.empty() ? "Ready" : actionDescription);
         const std::string line2 = FitLine(aircraftName);
+        const std::string line3 = clutchActive ? FitLine("[Clutch]") : "";
 
         m_device.SetMfdLine(0, line1);
         m_device.SetMfdLine(1, line2);
-        m_device.SetMfdLine(2, "");
+        m_device.SetMfdLine(2, line3);
     }
     m_device.SetShiftIndicator(shifted);
     m_device.SetBlinkIndicator(clutchActive);

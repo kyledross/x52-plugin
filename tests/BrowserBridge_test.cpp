@@ -448,7 +448,9 @@ TEST_F(BrowserBridgeTest, PreviewsSavesAndDiscardsMouseSettings) {
                 "speed": 75,
                 "deadzone": 2,
                 "invert_x": false,
-                "invert_y": true
+                "invert_y": true,
+                "invert_scroll": true,
+                "scroll_click_right_click": true
             }
         }
     })"));
@@ -457,6 +459,8 @@ TEST_F(BrowserBridgeTest, PreviewsSavesAndDiscardsMouseSettings) {
     EXPECT_EQ(mouseController.Settings().speed, 75);
     EXPECT_EQ(mouseController.Settings().deadzone, 2);
     EXPECT_TRUE(mouseController.Settings().invertY);
+    EXPECT_TRUE(mouseController.Settings().invertScroll);
+    EXPECT_TRUE(mouseController.Settings().scrollClickRightClick);
 }
 
 } // namespace

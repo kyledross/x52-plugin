@@ -50,6 +50,7 @@ void MouseController::Start() {
     m_running = true;
     m_openAttemptedFailed = false;
     m_leftHeld = false;
+    m_rightHeld = false;
     m_accumX = 0.0;
     m_accumY = 0.0;
     m_workerThread = std::thread(&MouseController::WorkerLoop, this);
@@ -74,6 +75,10 @@ void MouseController::Stop() {
         m_virtualMouse.SetLeftButton(false);
         m_leftHeld = false;
     }
+    if (m_rightHeld) {
+        m_virtualMouse.SetRightButton(false);
+        m_rightHeld = false;
+    }
     m_accumX = 0.0;
     m_accumY = 0.0;
     m_virtualMouse.Close();
@@ -90,9 +95,18 @@ void MouseController::SetSettings(const aircraft::MouseSettings& settings) {
                                          aircraft::kMouseDeadzoneMax);
         m_settings.invertX = settings.invertX;
         m_settings.invertY = settings.invertY;
+        m_settings.invertScroll = settings.invertScroll;
+        m_settings.scrollClickRightClick = settings.scrollClickRightClick;
 
         if (reEnabled) {
             m_openAttemptedFailed = false;
+            (void)m_device.DrainScrollWheelDelta();
+        }
+        if (!m_settings.enabled || !m_settings.scrollClickRightClick) {
+            if (m_rightHeld) {
+                m_virtualMouse.SetRightButton(false);
+                m_rightHeld = false;
+            }
         }
         if (!m_settings.enabled) {
             if (m_leftHeld) {
@@ -115,6 +129,11 @@ aircraft::MouseSettings MouseController::Settings() const {
 bool MouseController::IsEnabled() const {
     std::lock_guard<std::mutex> lock(m_mutex);
     return m_settings.enabled;
+}
+
+bool MouseController::IsScrollClickRightClickEnabled() const {
+    std::lock_guard<std::mutex> lock(m_mutex);
+    return m_settings.enabled && m_settings.scrollClickRightClick;
 }
 
 bool MouseController::IsAvailable() const {
@@ -165,6 +184,10 @@ void MouseController::Step(double dtSeconds) {
             m_virtualMouse.SetLeftButton(false);
             m_leftHeld = false;
         }
+        if (m_rightHeld) {
+            m_virtualMouse.SetRightButton(false);
+            m_rightHeld = false;
+        }
         m_accumX = 0.0;
         m_accumY = 0.0;
         if (m_virtualMouse.IsOpen()) {
@@ -188,6 +211,11 @@ void MouseController::Step(double dtSeconds) {
             m_virtualMouse.SetLeftButton(false);
             m_leftHeld = false;
         }
+        if (m_rightHeld) {
+            m_virtualMouse.SetRightButton(false);
+            m_rightHeld = false;
+        }
+        (void)m_device.DrainScrollWheelDelta();
         m_accumX = 0.0;
         m_accumY = 0.0;
         return;
@@ -197,6 +225,17 @@ void MouseController::Step(double dtSeconds) {
     if (clickPressed != m_leftHeld) {
         m_virtualMouse.SetLeftButton(clickPressed);
         m_leftHeld = clickPressed;
+    }
+
+    const bool rightPressed = m_settings.scrollClickRightClick && m_device.IsScrollPressPressed();
+    if (rightPressed != m_rightHeld) {
+        m_virtualMouse.SetRightButton(rightPressed);
+        m_rightHeld = rightPressed;
+    }
+
+    const int rawScroll = m_device.DrainScrollWheelDelta();
+    if (rawScroll != 0) {
+        m_virtualMouse.ScrollWheel(m_settings.invertScroll ? -rawScroll : rawScroll);
     }
 
     const double clampedDt = std::clamp(dtSeconds, 0.0, kMaxStepDtSeconds);

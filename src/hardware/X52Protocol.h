@@ -164,6 +164,7 @@ struct X52InputState {
     uint8_t mouseX = kMouseAxisCenter;
     uint8_t mouseY = kMouseAxisCenter;
     bool mouseClickPressed = false;
+    bool scrollPressPressed = false;
 };
 
 /**

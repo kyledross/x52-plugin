@@ -220,6 +220,9 @@ TEST(MappingEngineTest, AdjustDataRefWithWrapWrapsBetweenLimitsAndRespectsEpsilo
         .max = 4.0,
     });
     engine.SetAircraftConfig(cfg);
+    aircraft::GlobalSettings gs{};
+    gs.mouse.enabled = false;
+    engine.SetGlobalSettings(gs);
 
     // 359 + 1 -> wraps to 0
     EXPECT_CALL(xp, FindDataRef("sim/test/hdg")).WillRepeatedly(Return(&drHdg));
@@ -404,6 +407,14 @@ TEST(MfdPresenterTest, FormatsDisplayAndDeduplicatesClockSync) {
 
     presenter.UpdateDisplay(true, false, "Cessna Skyhawk (G1000)", "Landing Gear Up");
 
+    EXPECT_CALL(dev, SetMfdLine(0, "Landing Gear Up")).Times(1);
+    EXPECT_CALL(dev, SetMfdLine(1, "Cessna Skyhawk (")).Times(1);
+    EXPECT_CALL(dev, SetMfdLine(2, "[Clutch]")).Times(1);
+    EXPECT_CALL(dev, SetShiftIndicator(false)).Times(1);
+    EXPECT_CALL(dev, SetBlinkIndicator(true)).Times(1);
+
+    presenter.UpdateDisplay(false, true, "Cessna Skyhawk (G1000)", "Landing Gear Up");
+
     EXPECT_CALL(dev, SetMfdLine(0, "X52 Pro Config")).Times(1);
     EXPECT_CALL(dev, SetMfdLine(1, "Copyright 2026")).Times(1);
     EXPECT_CALL(dev, SetMfdLine(2, "Kyle D. Ross")).Times(1);
@@ -540,6 +551,60 @@ TEST(MappingEngineTest, SuppressesMouseClickButtonWhenMouseEmulationEnabled) {
         {static_cast<int>(X52Button::MouseClick), true, 1, false});
     EXPECT_TRUE(dispatched.matched);
     EXPECT_EQ(dispatched.mfdDescription, "Legacy Click");
+}
+
+TEST(MappingEngineTest, OverridesScrollWheelAndOptionalScrollPressWithoutDeletingMappings) {
+    NiceMock<x52::testing::MockXPlaneApi> xp;
+    MappingEngine engine(xp);
+
+    int scrollUpCmd = 1;
+    int scrollPressCmd = 2;
+    aircraft::AircraftConfig cfg;
+    cfg.mappings.push_back(aircraft::ButtonMapping{
+        .button = static_cast<int>(X52Button::ScrollUp),
+        .mode = 1,
+        .shifted = false,
+        .description = "Scroll Up Action",
+        .type = aircraft::MappingBehavior::CommandOnce,
+        .target = "sim/test/scroll_up",
+        .value = std::nullopt,
+        .min = std::nullopt,
+        .max = std::nullopt,
+    });
+    cfg.mappings.push_back(aircraft::ButtonMapping{
+        .button = static_cast<int>(X52Button::ScrollPress),
+        .mode = 1,
+        .shifted = false,
+        .description = "Scroll Press Action",
+        .type = aircraft::MappingBehavior::CommandOnce,
+        .target = "sim/test/scroll_press",
+        .value = std::nullopt,
+        .min = std::nullopt,
+        .max = std::nullopt,
+    });
+    engine.SetAircraftConfig(cfg);
+
+    // Default: mouse enabled, scrollClickRightClick=true -> both ScrollUp and ScrollPress are overridden without deleting mappings.
+    EXPECT_CALL(xp, CommandOnce(&scrollUpCmd)).Times(0);
+    EXPECT_CALL(xp, CommandOnce(&scrollPressCmd)).Times(0);
+    EXPECT_FALSE(engine.HandleButtonEvent({static_cast<int>(X52Button::ScrollUp), true, 1, false}).matched);
+    EXPECT_FALSE(engine.HandleButtonEvent({static_cast<int>(X52Button::ScrollPress), true, 1, false}).matched);
+    EXPECT_NE(engine.ActiveAircraftConfig().FindMapping(static_cast<int>(X52Button::ScrollPress), 1, false), nullptr);
+
+    // Disabling scrollClickRightClick restores ScrollPress mapping immediately.
+    aircraft::GlobalSettings gs{};
+    gs.mouse.enabled = true;
+    gs.mouse.scrollClickRightClick = false;
+    engine.SetGlobalSettings(gs);
+    EXPECT_CALL(xp, FindCommand("sim/test/scroll_press")).WillOnce(Return(&scrollPressCmd));
+    EXPECT_CALL(xp, CommandOnce(&scrollPressCmd)).Times(1);
+    EXPECT_TRUE(engine.HandleButtonEvent({static_cast<int>(X52Button::ScrollPress), true, 1, false}).matched);
+
+    // Re-enabling scrollClickRightClick suppresses ScrollPress again.
+    gs.mouse.scrollClickRightClick = true;
+    engine.SetGlobalSettings(gs);
+    EXPECT_CALL(xp, CommandOnce(&scrollPressCmd)).Times(0);
+    EXPECT_FALSE(engine.HandleButtonEvent({static_cast<int>(X52Button::ScrollPress), true, 1, false}).matched);
 }
 
 } // namespace

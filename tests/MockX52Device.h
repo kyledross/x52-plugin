@@ -35,6 +35,8 @@ public:
     MOCK_METHOD(uint8_t, MouseStickX, (), (const, override));
     MOCK_METHOD(uint8_t, MouseStickY, (), (const, override));
     MOCK_METHOD(bool, IsMouseClickPressed, (), (const, override));
+    MOCK_METHOD(bool, IsScrollPressPressed, (), (const, override));
+    MOCK_METHOD(int, DrainScrollWheelDelta, (), (override));
 
     MOCK_METHOD(std::vector<X52ButtonEvent>, DrainEvents, (), (override));
 

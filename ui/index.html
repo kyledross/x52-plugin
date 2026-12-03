@@ -196,7 +196,7 @@
             <span>Enable Throttle Ministick Mouse Emulation</span>
           </label>
           <p class="hint">
-            Uses the throttle ministick to move the mouse pointer and the adjacent Mouse Click button as a normal left mouse click.
+            Uses the throttle ministick to move the mouse pointer, the adjacent Mouse Click button as Left Click, and the rear throttle scroll wheel as the mouse scroll wheel.
           </p>
           <p id="mouse-status-hint" class="hint">Virtual mouse status: Initializing...</p>
         </div>
@@ -219,7 +219,18 @@
         </div>
 
         <div class="card span-two">
-          <h2>Axis Direction</h2>
+          <h2>Scroll Wheel &amp; Axis Direction</h2>
+          <label class="checkbox-row">
+            <input id="mouse-scroll-right-click" type="checkbox" checked>
+            <span>Emulate Scroll Wheel Click as Right Mouse Click</span>
+          </label>
+          <p class="hint" style="margin-bottom: 10px;">
+            When checked, pressing the throttle scroll wheel acts as a right mouse click and overrides any mapping on Button 18 (without deleting it). When unchecked, Scroll Wheel Press behaves as a standard mappable button on the Buttons tab.
+          </p>
+          <label class="checkbox-row">
+            <input id="mouse-invert-scroll" type="checkbox">
+            <span>Invert Scroll Wheel Direction</span>
+          </label>
           <label class="checkbox-row">
             <input id="mouse-invert-x" type="checkbox">
             <span>Invert Horizontal Axis (X)</span>
@@ -229,7 +240,7 @@
             <span>Invert Vertical Axis (Y)</span>
           </label>
           <div class="info-banner" style="margin-top: 12px; margin-bottom: 0;">
-            <strong>Tip:</strong> Leave the X52 Pro ministick axes set to <strong>None</strong> in X-Plane's Joystick settings so the stick only controls the mouse pointer. When enabled, the adjacent Mouse Click button is reserved for left-click and is not mapped in the Buttons tab.
+            <strong>Tip:</strong> Leave the X52 Pro ministick axes set to <strong>None</strong> in X-Plane's Joystick settings so the stick only controls the mouse pointer. When mouse emulation is enabled, Mouse Click and Scroll Wheel Up/Down are reserved for mouse emulation (along with Scroll Wheel Press if Right Click emulation is checked).
           </div>
         </div>
       </div>

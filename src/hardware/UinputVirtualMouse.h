@@ -41,7 +41,9 @@ public:
     std::string LastError() const override;
 
     void MoveRelative(int dx, int dy) override;
+    void ScrollWheel(int delta) override;
     void SetLeftButton(bool pressed) override;
+    void SetRightButton(bool pressed) override;
 
 private:
     bool WriteEventLocked(unsigned short type, unsigned short code, int value);
@@ -49,6 +51,7 @@ private:
     mutable std::mutex m_mutex;
     int m_fd = -1;
     bool m_leftButtonDown = false;
+    bool m_rightButtonDown = false;
     std::string m_lastError;
 };
 

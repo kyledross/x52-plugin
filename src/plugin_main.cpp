@@ -255,10 +255,16 @@ float FlightLoopCallback(float inElapsedSinceLastCall,
     bool needMfdRefresh = justConnected;
 
     const bool mouseEmulationEnabled = gMouseController && gMouseController->IsEnabled();
+    const bool scrollClickRightClick =
+        gMouseController && gMouseController->IsScrollClickRightClickEnabled();
     for (const auto& ev : events) {
-        const bool isEmulatedMouseClick =
-            mouseEmulationEnabled && ev.button == static_cast<int>(x52::X52Button::MouseClick);
-        if (uiVisible && gBrowserWindow && !isEmulatedMouseClick) {
+        const bool isEmulatedMouseControl =
+            mouseEmulationEnabled &&
+            (ev.button == static_cast<int>(x52::X52Button::MouseClick) ||
+             ev.button == static_cast<int>(x52::X52Button::ScrollDn) ||
+             ev.button == static_cast<int>(x52::X52Button::ScrollUp) ||
+             (scrollClickRightClick && ev.button == static_cast<int>(x52::X52Button::ScrollPress)));
+        if (uiVisible && gBrowserWindow && !isEmulatedMouseControl) {
             gBrowserWindow->NotifyButtonEvent(ev);
         }
 
