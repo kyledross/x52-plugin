@@ -186,6 +186,13 @@ h2 {
   margin: 4px 0 0;
 }
 
+.event-row {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  margin-bottom: 10px;
+}
+
 .event-banner {
   margin-bottom: 10px;
   padding: 8px 12px;
@@ -194,6 +201,17 @@ h2 {
   border: 1px solid var(--border);
   font-size: 12px;
   color: var(--muted);
+}
+
+.event-row .event-banner {
+  flex: 1;
+  min-width: 0;
+  margin-bottom: 0;
+}
+
+.event-row #btn-add-row {
+  flex-shrink: 0;
+  white-space: nowrap;
 }
 
 .info-banner {
@@ -317,6 +335,7 @@ input.input-invalid {
 }
 
 .card {
+  min-width: 0;
   background: var(--surface);
   border: 1px solid var(--border);
   border-radius: 8px;
@@ -330,20 +349,29 @@ input.input-invalid {
 .slider-row {
   display: flex;
   align-items: center;
-  gap: 12px;
+  gap: 8px;
+}
+
+.slider-row + .slider-row {
+  margin-top: 8px;
 }
 
 .slider-row label {
-  min-width: 140px;
+  flex: 0 0 auto;
+  min-width: 112px;
 }
 
 .slider-row input[type="range"] {
-  flex: 1;
+  flex: 1 1 0;
+  min-width: 0;
+  width: 100%;
+  margin: 0;
 }
 
 .mono-val {
   font-family: monospace;
-  min-width: 34px;
+  flex: 0 0 auto;
+  min-width: 3ch;
   text-align: right;
 }
 
@@ -355,12 +383,29 @@ input.input-invalid {
   cursor: pointer;
 }
 
+.checkbox-row input[type="checkbox"] {
+  margin: 0;
+}
+
 .clock-grid {
   display: grid;
   grid-template-columns: repeat(auto-fit, minmax(220px, 1fr));
   gap: 12px;
-  align-items: center;
+  align-items: end;
   margin-bottom: 10px;
+}
+
+.clock-grid:last-child {
+  margin-bottom: 0;
+}
+
+.clock-grid select {
+  height: 28px;
+}
+
+.clock-grid .checkbox-row {
+  margin-bottom: 0;
+  height: 28px;
 }
 
 .field {
@@ -775,4 +820,55 @@ input.input-invalid {
 .about-legal-viewer:focus {
   outline: none;
   border-color: var(--accent);
+}
+
+.modal-backdrop {
+  position: fixed;
+  inset: 0;
+  z-index: 1100;
+  background: rgba(0, 0, 0, 0.62);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 16px;
+}
+
+.modal-dialog {
+  background: var(--surface);
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  padding: 16px 18px;
+  width: 100%;
+  max-width: 440px;
+  box-shadow: 0 16px 36px rgba(0, 0, 0, 0.55);
+}
+
+.modal-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  margin-bottom: 10px;
+}
+
+.modal-header h2 {
+  margin: 0;
+}
+
+.modal-close {
+  font-size: 16px;
+  line-height: 1;
+  padding: 2px 6px;
+}
+
+.modal-message {
+  margin: 0 0 16px;
+  color: var(--text);
+  line-height: 1.45;
+}
+
+.modal-actions {
+  display: flex;
+  justify-content: flex-end;
+  gap: 8px;
 }

@@ -184,7 +184,7 @@ ButtonActionResult MappingEngine::HandleButtonEvent(const X52ButtonEvent& event)
         return result;
     }
 
-    if (IsModifierButton(event.button)) {
+    if (IsModifierButton(event.button) || IsFirmwareReservedButton(event.button)) {
         return result;
     }
 

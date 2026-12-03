@@ -349,6 +349,12 @@ bool IsModifierButton(int buttonId) {
            buttonId == static_cast<int>(X52Button::Clutch);
 }
 
+bool IsFirmwareReservedButton(int buttonId) {
+    return buttonId == static_cast<int>(X52Button::MfdFunction) ||
+           buttonId == static_cast<int>(X52Button::MfdStartStop) ||
+           buttonId == static_cast<int>(X52Button::MfdReset);
+}
+
 std::optional<X52LedId> LedForButton(int buttonId) {
     switch (buttonId) {
     case static_cast<int>(X52Button::Fire):

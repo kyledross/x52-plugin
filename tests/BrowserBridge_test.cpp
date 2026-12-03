@@ -107,6 +107,14 @@ TEST_F(BrowserBridgeTest, HandlesPreviewSaveDiscardAndCopyFrom) {
     EXPECT_EQ(initJson["buttons"][static_cast<std::size_t>(X52Button::T1)]["led"], "t1_t2");
     EXPECT_EQ(initJson["buttons"][static_cast<std::size_t>(X52Button::Pov2N)]["led"], "pov_2");
     EXPECT_EQ(initJson["buttons"][static_cast<std::size_t>(X52Button::Clutch)]["led"], "clutch");
+    EXPECT_TRUE(initJson["buttons"][static_cast<std::size_t>(X52Button::MfdFunction)]["firmwareReserved"].get<bool>());
+    EXPECT_TRUE(initJson["buttons"][static_cast<std::size_t>(X52Button::MfdStartStop)]["firmwareReserved"].get<bool>());
+    EXPECT_TRUE(initJson["buttons"][static_cast<std::size_t>(X52Button::MfdReset)]["firmwareReserved"].get<bool>());
+    EXPECT_FALSE(initJson["buttons"][static_cast<std::size_t>(X52Button::MfdPgUp)]["firmwareReserved"].get<bool>());
+    EXPECT_FALSE(initJson["buttons"][static_cast<std::size_t>(X52Button::MfdPgDn)]["firmwareReserved"].get<bool>());
+    EXPECT_FALSE(initJson["buttons"][static_cast<std::size_t>(X52Button::MfdWheelUp)]["firmwareReserved"].get<bool>());
+    EXPECT_FALSE(initJson["buttons"][static_cast<std::size_t>(X52Button::MfdWheelDn)]["firmwareReserved"].get<bool>());
+    EXPECT_FALSE(initJson["buttons"][static_cast<std::size_t>(X52Button::MfdWheelSelect)]["firmwareReserved"].get<bool>());
 
     // Live preview sends temporary brightness without modifying saved config
     EXPECT_CALL(dev, SetMfdBrightness(_)).Times(AnyNumber());

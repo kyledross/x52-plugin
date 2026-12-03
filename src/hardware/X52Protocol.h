@@ -249,6 +249,13 @@ bool ParseX52ProHidReport(std::span<const uint8_t> data,
 bool IsModifierButton(int buttonId);
 
 /**
+ * @brief Returns true if the button is owned by X52 Pro firmware for the built-in
+ *        MFD clock/stopwatch (MFD Function 31, Start/Stop 32, Reset 33) and should
+ *        not be mapped to simulator actions.
+ */
+bool IsFirmwareReservedButton(int buttonId);
+
+/**
  * @brief Returns the configurable LED physically associated with a button, if any.
  */
 std::optional<X52LedId> LedForButton(int buttonId);

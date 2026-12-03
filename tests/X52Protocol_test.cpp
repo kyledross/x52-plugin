@@ -281,5 +281,21 @@ TEST(X52ProtocolLookupTest, MapsButtonsToAssociatedLeds) {
     EXPECT_FALSE(LedForButton(kButtonCount).has_value());
 }
 
+TEST(X52ProtocolLookupTest, IdentifiesFirmwareReservedMfdButtons) {
+    EXPECT_TRUE(IsFirmwareReservedButton(static_cast<int>(X52Button::MfdFunction)));
+    EXPECT_TRUE(IsFirmwareReservedButton(static_cast<int>(X52Button::MfdStartStop)));
+    EXPECT_TRUE(IsFirmwareReservedButton(static_cast<int>(X52Button::MfdReset)));
+
+    EXPECT_FALSE(IsFirmwareReservedButton(static_cast<int>(X52Button::Clutch)));
+    EXPECT_FALSE(IsFirmwareReservedButton(static_cast<int>(X52Button::MfdPgUp)));
+    EXPECT_FALSE(IsFirmwareReservedButton(static_cast<int>(X52Button::MfdPgDn)));
+    EXPECT_FALSE(IsFirmwareReservedButton(static_cast<int>(X52Button::MfdWheelUp)));
+    EXPECT_FALSE(IsFirmwareReservedButton(static_cast<int>(X52Button::MfdWheelDn)));
+    EXPECT_FALSE(IsFirmwareReservedButton(static_cast<int>(X52Button::MfdWheelSelect)));
+    EXPECT_FALSE(IsFirmwareReservedButton(static_cast<int>(X52Button::Trigger1)));
+    EXPECT_FALSE(IsFirmwareReservedButton(-1));
+    EXPECT_FALSE(IsFirmwareReservedButton(kButtonCount));
+}
+
 } // namespace
 } // namespace x52

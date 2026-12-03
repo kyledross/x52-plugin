@@ -111,14 +111,14 @@ The 0-indexed bit positions in bytes `8..12` align with X-Plane's Linux `.joy` n
 | `28` | Mode 2 | Stick | 3-position rotary switch |
 | `29` | Mode 3 | Stick | 3-position rotary switch |
 | `30` | Clutch (`i`) | Throttle | Standard button on Linux; software implements Clutch safe-mode |
-| `31` | MFD Function | Throttle | Also toggles Time / Stopwatch locally in firmware |
-| `32` | MFD Start/Stop | Throttle | Also operates Stopwatch / Clock zone up locally in firmware |
-| `33` | MFD Reset | Throttle | Also operates Stopwatch reset / Clock zone down locally in firmware |
-| `34` | MFD Left Wheel PgUp | Throttle | |
-| `35` | MFD Left Wheel PgDn | Throttle | |
-| `36` | MFD Right Wheel Up | Throttle | |
-| `37` | MFD Right Wheel Down | Throttle | |
-| `38` | MFD Right Wheel Select | Throttle | Press on right MFD roller |
+| `31` | MFD Function | Throttle | Left MFD wheel press; toggles Time / Stopwatch locally in firmware (reserved by plugin) |
+| `32` | MFD Start/Stop | Throttle | Operates Stopwatch / Clock zone up locally in firmware (reserved by plugin) |
+| `33` | MFD Reset | Throttle | Operates Stopwatch reset / Clock zone down locally in firmware (reserved by plugin) |
+| `34` | MFD Left Wheel PgUp | Throttle | Left MFD roller up (`Pg Up` in official FSX plugin; mappable in `x52-plugin`) |
+| `35` | MFD Left Wheel PgDn | Throttle | Left MFD roller down (`Pg Dn` in official FSX plugin; mappable in `x52-plugin`) |
+| `36` | MFD Right Wheel Up | Throttle | Right MFD roller up (mappable in `x52-plugin`) |
+| `37` | MFD Right Wheel Down | Throttle | Right MFD roller down (mappable in `x52-plugin`) |
+| `38` | MFD Right Wheel Select | Throttle | Press on right MFD roller (mappable in `x52-plugin`) |
 
 ### Hardware Input Quirks
 - **Mode Selector Transient Zero:** While rotating the 3-position mode switch between detents, all three bits (`27`, `28`, `29`) can briefly read `0`. Software should retain the last valid mode (`1`, `2`, or `3`) whenever none of the three bits is set.

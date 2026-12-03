@@ -522,6 +522,7 @@ nlohmann::json BrowserBridge::BuildButtonMetadataJson() {
             {"id", i},
             {"name", ButtonName(i)},
             {"modifier", IsModifierButton(i)},
+            {"firmwareReserved", IsFirmwareReservedButton(i)},
         };
         if (const auto led = LedForButton(i); led.has_value()) {
             entry["led"] = LedKeyName(*led);

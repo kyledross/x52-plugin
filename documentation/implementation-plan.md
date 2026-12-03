@@ -15,10 +15,10 @@ This plugin enables per-aircraft, mode-aware and shifted button mapping, MFD con
 1. **Per-Aircraft Mappings (Replacing X-Plane Active Profile Detection):**
    - Because X-Plane provides no public SDK API or reliable live notification for Joystick Active Profiles, mappings are stored **per aircraft**, keyed by `sim/aircraft/view/acf_relative_path` with friendly name from `sim/aircraft/view/acf_ui_name`.
    - When an unconfigured aircraft loads, a blank stubbed aircraft mapping file is created automatically.
-   - The UI provides a **"Copy From..."** action to copy another configured aircraft's mappings (and optionally lighting) into the current aircraft's draft before saving.
-2. **Input Scope (POV 1 Out of Scope):**
+   - The UI provides a **"Copy From..."** action (with a Yes/No overwrite confirmation dialog) to copy another configured aircraft's mappings (and optionally lighting) into the current aircraft's draft before saving.
+2. **Input Scope (POV 1 & Firmware MFD Clock Controls Out of Scope):**
    - Analog axes and **Main POV 1** (8-way hat) remain mapped directly in X-Plane and are intentionally ignored by the plugin.
-   - All remaining 39 HID buttons (including Mode 1/2/3, Pinky Shift, Clutch `i`, POV 2, Throttle Hat, scroll wheel, toggles, and MFD wheels/buttons) are handled by the plugin.
+   - Hardware modifier inputs (`Mode 1/2/3`, `Pinky`, `Clutch`) and firmware-owned MFD clock/stopwatch controls (`MFD Function` / left MFD wheel press `31`, `MFD Start/Stop` `32`, `MFD Reset` `33`) are reserved and not user-mappable. The remaining action buttons, including the MFD wheel rolls and right MFD wheel select (`34`–`38`), toggles, POV 2, Throttle Hat, and stick/throttle buttons, are handled by the plugin.
 3. **Per-Mode & Shifted Button Matrix + Behaviors:**
    - Supports **Mode 1 / 2 / 3** and **Pinky Shift (`false` / `true`)** — 6 contexts per button.
    - Supports five behavior types:

@@ -122,6 +122,45 @@
   let acOnPick = null;
   let legalTextLoaded = false;
   let legalTextLoading = false;
+  let confirmModalResolve = null;
+
+  function isConfirmDialogOpen() {
+    return confirmModalResolve !== null;
+  }
+
+  function closeConfirmDialog(result) {
+    const modal = document.getElementById("confirm-modal");
+    if (modal) {
+      modal.classList.add("hidden");
+    }
+    const resolver = confirmModalResolve;
+    confirmModalResolve = null;
+    if (resolver) {
+      resolver(Boolean(result));
+    }
+  }
+
+  function showConfirmDialog({ title, message }) {
+    if (confirmModalResolve) {
+      closeConfirmDialog(false);
+    }
+    const modal = document.getElementById("confirm-modal");
+    const titleEl = document.getElementById("confirm-modal-title");
+    const msgEl = document.getElementById("confirm-modal-message");
+    const noBtn = document.getElementById("confirm-modal-no");
+    if (!modal || !titleEl || !msgEl) {
+      return Promise.resolve(false);
+    }
+    titleEl.textContent = title || "Confirm";
+    msgEl.textContent = message || "";
+    modal.classList.remove("hidden");
+    if (noBtn) {
+      setTimeout(() => noBtn.focus(), 0);
+    }
+    return new Promise((resolve) => {
+      confirmModalResolve = resolve;
+    });
+  }
 
   const hasBridge = () => Boolean(window.xplane && typeof window.xplane.getInitialState === "function");
 
@@ -239,6 +278,23 @@
       };
     }
     return draftGlobal.mouse;
+  }
+
+  function isReservedByMouse(btnId) {
+    const mouseCfg = ensureMouseObject();
+    const mouseEmulationEnabled = mouseCfg.enabled !== false;
+    if (!mouseEmulationEnabled) {
+      return false;
+    }
+    if (btnId === MOUSE_CLICK_BUTTON_ID || btnId === SCROLL_DN_BUTTON_ID || btnId === SCROLL_UP_BUTTON_ID) {
+      return true;
+    }
+    const scrollRightClickEnabled = mouseCfg.scroll_click_right_click !== false;
+    return scrollRightClickEnabled && btnId === SCROLL_PRESS_BUTTON_ID;
+  }
+
+  function isMappableButton(btn) {
+    return Boolean(btn) && !btn.modifier && !btn.firmwareReserved && !isReservedByMouse(btn.id);
   }
 
   function renderMouseStatus() {
@@ -1139,19 +1195,7 @@
     tbody.innerHTML = "";
 
     const dupes = duplicateKeySet();
-    const mouseCfg = ensureMouseObject();
-    const mouseEmulationEnabled = mouseCfg.enabled !== false;
-    const scrollRightClickEnabled = mouseEmulationEnabled && mouseCfg.scroll_click_right_click !== false;
-    const isReservedByMouse = (btnId) => {
-      if (!mouseEmulationEnabled) return false;
-      if (btnId === MOUSE_CLICK_BUTTON_ID || btnId === SCROLL_DN_BUTTON_ID || btnId === SCROLL_UP_BUTTON_ID) {
-        return true;
-      }
-      return scrollRightClickEnabled && btnId === SCROLL_PRESS_BUTTON_ID;
-    };
-    const mappableButtons = buttonsMeta.filter(
-      (b) => !b.modifier && !isReservedByMouse(b.id)
-    );
+    const mappableButtons = buttonsMeta.filter(isMappableButton);
     let highlightedRowEl = null;
     let visibleCount = 0;
 
@@ -1386,6 +1430,9 @@
   }
 
   function handleLiveButtonPress(evt) {
+    if (isConfirmDialogOpen()) {
+      return;
+    }
     if (activeTab === "leds") {
       if (!evt.pressed) {
         return;
@@ -1410,6 +1457,14 @@
     }
 
     const banner = document.getElementById("last-event");
+    if (evt.pressed && evt.firmwareReserved) {
+      if (banner) {
+        banner.textContent =
+          "Button " + evt.button + " (" + evt.buttonName +
+          ") is reserved by X52 Pro firmware for the MFD clock and stopwatch.";
+      }
+      return;
+    }
     if (banner && evt.pressed) {
       banner.textContent =
         "Pressed Button " + evt.button + " (" + evt.buttonName + ") — Mode " +
@@ -1588,6 +1643,7 @@
       applyStatus(evt);
       handleLiveButtonPress(evt);
     } else if (evt.type === "aircraftChanged") {
+      closeConfirmDialog(false);
       if (evt.savedAircraft) savedAircraft = evt.savedAircraft;
       if (evt.aircraftConfig) {
         draftConfig = evt.aircraftConfig;
@@ -1599,6 +1655,7 @@
     } else if (evt.type === "windowVisibility") {
       isWindowVisible = Boolean(evt.visible);
       if (!isWindowVisible) {
+        closeConfirmDialog(false);
         const hadUnsavedChanges = isDirty;
         hideAutocomplete();
         activeIdentifyLed = null;
@@ -1652,7 +1709,7 @@
 
     document.getElementById("btn-add-row").addEventListener("click", () => {
       if (!draftConfig.mappings) draftConfig.mappings = [];
-      const firstBtn = buttonsMeta.find((b) => !b.modifier);
+      const firstBtn = buttonsMeta.find(isMappableButton);
       draftConfig.mappings.push({
         button: firstBtn ? firstBtn.id : 0,
         mode: currentMode,
@@ -1669,10 +1726,54 @@
       renderMappingsTable(highlightedIndex);
     });
 
+    const confirmModal = document.getElementById("confirm-modal");
+    const confirmYes = document.getElementById("confirm-modal-yes");
+    const confirmNo = document.getElementById("confirm-modal-no");
+    const confirmClose = document.getElementById("confirm-modal-close");
+    if (confirmYes) {
+      confirmYes.addEventListener("click", () => closeConfirmDialog(true));
+    }
+    if (confirmNo) {
+      confirmNo.addEventListener("click", () => closeConfirmDialog(false));
+    }
+    if (confirmClose) {
+      confirmClose.addEventListener("click", () => closeConfirmDialog(false));
+    }
+    if (confirmModal) {
+      confirmModal.addEventListener("click", (e) => {
+        if (e.target === confirmModal) {
+          closeConfirmDialog(false);
+        }
+      });
+    }
+    document.addEventListener("keydown", (e) => {
+      if (e.key === "Escape" && isConfirmDialogOpen()) {
+        e.preventDefault();
+        closeConfirmDialog(false);
+      }
+    });
+
     document.getElementById("btn-copy-from").addEventListener("click", async () => {
-      const srcPath = document.getElementById("copy-source").value;
+      const copySelect = document.getElementById("copy-source");
+      const srcPath = copySelect.value;
       const includeLighting = document.getElementById("copy-include-lighting").checked;
       if (!srcPath || !hasBridge()) return;
+      hideAutocomplete();
+
+      const selectedOption = copySelect.options[copySelect.selectedIndex];
+      const sourceLabel = selectedOption ? selectedOption.textContent : srcPath;
+      const scopeText = includeLighting
+        ? "button mappings and MFD/LED settings"
+        : "button mappings";
+      const confirmed = await showConfirmDialog({
+        title: "Overwrite Configuration?",
+        message: "Copying from \"" + sourceLabel + "\" will overwrite your current " +
+          scopeText + " for this aircraft. Are you sure you want to continue?",
+      });
+      if (!confirmed) {
+        return;
+      }
+
       try {
         const res = await window.xplane.copyFromAircraft({
           sourceRelativePath: srcPath,

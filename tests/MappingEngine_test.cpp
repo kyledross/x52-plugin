@@ -607,5 +607,58 @@ TEST(MappingEngineTest, OverridesScrollWheelAndOptionalScrollPressWithoutDeletin
     EXPECT_FALSE(engine.HandleButtonEvent({static_cast<int>(X52Button::ScrollPress), true, 1, false}).matched);
 }
 
+TEST(MappingEngineTest, IgnoresFirmwareReservedMfdButtonsWhileAllowingMfdWheels) {
+    NiceMock<x52::testing::MockXPlaneApi> xp;
+    MappingEngine engine(xp);
+
+    int reservedCmd = 1;
+    int wheelCmd = 2;
+    aircraft::AircraftConfig cfg;
+    for (X52Button btn : {X52Button::MfdFunction, X52Button::MfdStartStop, X52Button::MfdReset}) {
+        cfg.mappings.push_back(aircraft::ButtonMapping{
+            .button = static_cast<int>(btn),
+            .mode = 1,
+            .shifted = false,
+            .description = "Reserved",
+            .type = aircraft::MappingBehavior::CommandOnce,
+            .target = "sim/test/reserved",
+            .value = std::nullopt,
+            .min = std::nullopt,
+            .max = std::nullopt,
+        });
+    }
+    for (X52Button btn : {X52Button::MfdPgUp, X52Button::MfdPgDn, X52Button::MfdWheelUp,
+                          X52Button::MfdWheelDn, X52Button::MfdWheelSelect}) {
+        cfg.mappings.push_back(aircraft::ButtonMapping{
+            .button = static_cast<int>(btn),
+            .mode = 1,
+            .shifted = false,
+            .description = "MFD Wheel",
+            .type = aircraft::MappingBehavior::CommandOnce,
+            .target = "sim/test/mfd_wheel",
+            .value = std::nullopt,
+            .min = std::nullopt,
+            .max = std::nullopt,
+        });
+    }
+    engine.SetAircraftConfig(cfg);
+
+    EXPECT_CALL(xp, CommandOnce(&reservedCmd)).Times(0);
+    for (X52Button btn : {X52Button::MfdFunction, X52Button::MfdStartStop, X52Button::MfdReset}) {
+        const auto res = engine.HandleButtonEvent({static_cast<int>(btn), true, 1, false});
+        EXPECT_FALSE(res.matched);
+        EXPECT_TRUE(res.mfdDescription.empty());
+    }
+
+    EXPECT_CALL(xp, FindCommand("sim/test/mfd_wheel")).WillOnce(Return(&wheelCmd));
+    EXPECT_CALL(xp, CommandOnce(&wheelCmd)).Times(5);
+    for (X52Button btn : {X52Button::MfdPgUp, X52Button::MfdPgDn, X52Button::MfdWheelUp,
+                          X52Button::MfdWheelDn, X52Button::MfdWheelSelect}) {
+        const auto res = engine.HandleButtonEvent({static_cast<int>(btn), true, 1, false});
+        EXPECT_TRUE(res.matched);
+        EXPECT_EQ(res.mfdDescription, "MFD Wheel");
+    }
+}
+
 } // namespace
 } // namespace x52::engine

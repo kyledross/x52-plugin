@@ -46,7 +46,6 @@
     <section id="tab-buttons" class="tab-panel active">
       <div class="toolbar">
         <div class="toolbar-left">
-          <button id="btn-add-row" class="btn secondary">+ Add Mapping</button>
           <label id="offline-mode-field" class="inline-field hidden">
             <span>Mode:</span>
             <select id="offline-mode-select" title="Controller disconnected — choose which mode to view and edit">
@@ -69,8 +68,11 @@
         </div>
       </div>
 
-      <div id="last-event" class="event-banner">
-        Simulator actions are suppressed while X-52 Config is open. Press any controller button to select or create its row.
+      <div class="event-row">
+        <div id="last-event" class="event-banner">
+          Simulator actions are suppressed while X-52 Config is open. Press any controller button to select or create its row.
+        </div>
+        <button id="btn-add-row" class="btn secondary">+ Add Mapping</button>
       </div>
 
       <div class="info-banner">
@@ -286,6 +288,20 @@
   </footer>
 
   <div id="autocomplete-popup" class="autocomplete-popup hidden"></div>
+
+  <div id="confirm-modal" class="modal-backdrop hidden" role="dialog" aria-modal="true" aria-labelledby="confirm-modal-title">
+    <div class="modal-dialog">
+      <div class="modal-header">
+        <h2 id="confirm-modal-title">Overwrite Configuration?</h2>
+        <button id="confirm-modal-close" type="button" class="btn icon-sm modal-close" aria-label="Close dialog">&times;</button>
+      </div>
+      <p id="confirm-modal-message" class="modal-message"></p>
+      <div class="modal-actions">
+        <button id="confirm-modal-no" type="button" class="btn secondary">No</button>
+        <button id="confirm-modal-yes" type="button" class="btn primary">Yes</button>
+      </div>
+    </div>
+  </div>
 
   <script src="app.js"></script>
 </body>

@@ -172,6 +172,7 @@ void BrowserWindow::NotifyButtonEvent(const X52ButtonEvent& event) {
         {"mode", event.mode},
         {"shifted", event.shifted},
         {"modifier", IsModifierButton(event.button)},
+        {"firmwareReserved", IsFirmwareReservedButton(event.button)},
     };
     if (const auto led = LedForButton(event.button); led.has_value()) {
         payload["led"] = LedKeyName(*led);
