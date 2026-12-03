@@ -46,21 +46,19 @@ MfdPresenter::MfdPresenter(IX52Device& device)
     : m_device(device) {}
 
 std::string MfdPresenter::FitLine(std::string_view text) {
-    if (text.size() <= kMfdLineChars) {
-        return std::string(text);
-    }
-    return std::string(text.substr(0, kMfdLineChars));
+    return SanitizeMfdText(text, kMfdLineChars);
 }
 
 std::string MfdPresenter::CenterLine(std::string_view text) {
-    if (text.size() >= kMfdLineChars) {
-        return std::string(text.substr(0, kMfdLineChars));
+    const std::string clean = SanitizeMfdText(text, kMfdLineChars);
+    if (clean.size() >= kMfdLineChars) {
+        return clean;
     }
-    const std::size_t padLeft = (kMfdLineChars - text.size()) / 2;
+    const std::size_t padLeft = (kMfdLineChars - clean.size()) / 2;
     std::string centered;
-    centered.reserve(padLeft + text.size());
+    centered.reserve(padLeft + clean.size());
     centered.append(padLeft, ' ');
-    centered.append(text);
+    centered.append(clean);
     return centered;
 }
 
@@ -129,12 +127,16 @@ void MfdPresenter::SyncClockAndDate(const aircraft::GlobalSettings& settings,
         if (!m_zuluSecRef) {
             m_zuluSecRef = xplane.FindDataRef("sim/time/zulu_time_sec");
         }
+        if (!m_localSecRef) {
+            m_localSecRef = xplane.FindDataRef("sim/time/local_time_sec");
+        }
         if (!m_dateDaysRef) {
             m_dateDaysRef = xplane.FindDataRef("sim/time/local_date_days");
         }
 
+        float zuluSec = -1.0f;
         if (m_zuluSecRef) {
-            const float zuluSec = xplane.GetDataf(m_zuluSecRef);
+            zuluSec = xplane.GetDataf(m_zuluSecRef);
             if (zuluSec >= 0.0f) {
                 const int totalMinutes = static_cast<int>(std::floor(zuluSec / 60.0f));
                 clockCfg.clock1Hour = (totalMinutes / 60) % 24;
@@ -143,12 +145,25 @@ void MfdPresenter::SyncClockAndDate(const aircraft::GlobalSettings& settings,
             }
         }
 
-        if (m_dateDaysRef) {
-            const int dayOfYear = xplane.GetDatai(m_dateDaysRef);
+        if (usedSim && m_dateDaysRef) {
+            const int localDayOfYear = std::clamp(xplane.GetDatai(m_dateDaysRef), 0, 365);
+            int zuluDayAdjust = 0;
+            if (m_localSecRef) {
+                const float localSec = xplane.GetDataf(m_localSecRef);
+                if (localSec >= 0.0f) {
+                    const float diffSec = zuluSec - localSec;
+                    if (diffSec < -43200.0f) {
+                        zuluDayAdjust = 1;
+                    } else if (diffSec > 43200.0f) {
+                        zuluDayAdjust = -1;
+                    }
+                }
+            }
+
             std::tm jan1{};
             jan1.tm_year = utcTm.tm_year;
             jan1.tm_mon = 0;
-            jan1.tm_mday = 1 + std::clamp(dayOfYear, 0, 365);
+            jan1.tm_mday = 1 + localDayOfYear + zuluDayAdjust;
             jan1.tm_hour = 12;
             const std::time_t simTime = timegm(&jan1);
             std::tm simTm{};
@@ -156,7 +171,7 @@ void MfdPresenter::SyncClockAndDate(const aircraft::GlobalSettings& settings,
             dateCfg.year2Digit = (simTm.tm_year + 1900) % 100;
             dateCfg.month = simTm.tm_mon + 1;
             dateCfg.day = simTm.tm_mday;
-        } else {
+        } else if (usedSim) {
             dateCfg.year2Digit = (utcTm.tm_year + 1900) % 100;
             dateCfg.month = utcTm.tm_mon + 1;
             dateCfg.day = utcTm.tm_mday;

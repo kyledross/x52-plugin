@@ -17,6 +17,7 @@
 #pragma once
 
 #include "aircraft/AircraftConfig.h"
+#include "xplane/IXPlaneApi.h"
 
 #include <filesystem>
 #include <optional>
@@ -40,7 +41,8 @@ struct AircraftSummary {
  */
 class ConfigRepository {
 public:
-    explicit ConfigRepository(std::filesystem::path pluginRoot);
+    explicit ConfigRepository(std::filesystem::path pluginRoot,
+                              xp::IXPlaneApi* logger = nullptr);
 
     const std::filesystem::path& MappingsDir() const { return m_mappingsDir; }
     const std::filesystem::path& SettingsPath() const { return m_settingsPath; }
@@ -78,12 +80,15 @@ private:
     std::filesystem::path AllocateFilenameForAircraft(const std::string& relativePath,
                                                       const std::string& uiName) const;
     static bool WriteJsonAtomic(const std::filesystem::path& targetPath,
-                                const nlohmann::json& payload);
-    static std::optional<nlohmann::json> ReadJsonFile(const std::filesystem::path& filePath);
+                                const nlohmann::json& payload,
+                                xp::IXPlaneApi* logger = nullptr);
+    static std::optional<nlohmann::json> ReadJsonFile(const std::filesystem::path& filePath,
+                                                      xp::IXPlaneApi* logger = nullptr);
 
     std::filesystem::path m_pluginRoot;
     std::filesystem::path m_mappingsDir;
     std::filesystem::path m_settingsPath;
+    xp::IXPlaneApi* m_logger = nullptr;
 };
 
 } // namespace x52::aircraft

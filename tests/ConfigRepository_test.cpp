@@ -15,11 +15,14 @@
  */
 
 #include "aircraft/ConfigRepository.h"
+#include "MockXPlaneApi.h"
 
+#include <gmock/gmock.h>
 #include <gtest/gtest.h>
 
 #include <chrono>
 #include <filesystem>
+#include <fstream>
 
 namespace x52::aircraft {
 namespace {
@@ -262,6 +265,34 @@ TEST_F(ConfigRepositoryTest, RoundTripsLedRulesAndCopiesThemWithLighting) {
 
     ASSERT_TRUE(repo.CopyMappingsFrom(srcPath, dst, true));
     ASSERT_EQ(dst.ledRules[static_cast<std::size_t>(X52LedId::FireA)].size(), 2u);
+}
+
+TEST_F(ConfigRepositoryTest, LogsCorruptJsonWithoutCreatingDuplicateHashedStub) {
+    ::testing::NiceMock<x52::testing::MockXPlaneApi> xp;
+    ConfigRepository repo(m_tempDir, &xp);
+
+    std::filesystem::create_directories(repo.MappingsDir());
+    const auto brokenFile = repo.MappingsDir() / "Cessna_Skyhawk.json";
+    {
+        std::ofstream out(brokenFile, std::ios::binary);
+        out << "{ invalid json ";
+    }
+
+    EXPECT_CALL(xp, LogError(::testing::_)).Times(::testing::AtLeast(1));
+    const AircraftConfig fallback = repo.LoadOrCreateAircraft(
+        "Aircraft/Laminar Research/Cessna 172 SP/Cessna_172SP.acf",
+        "Cessna Skyhawk");
+
+    EXPECT_EQ(fallback.aircraftName, "Cessna Skyhawk");
+    EXPECT_TRUE(fallback.mappings.empty());
+
+    std::size_t fileCount = 0;
+    for (const auto& entry : std::filesystem::directory_iterator(repo.MappingsDir())) {
+        if (entry.is_regular_file()) {
+            ++fileCount;
+        }
+    }
+    EXPECT_EQ(fileCount, 1u);
 }
 
 } // namespace

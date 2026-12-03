@@ -221,7 +221,7 @@ fi
 mkdir -p "$DEST_DIR/lin_x64"
 mkdir -p "$DEST_DIR/mappings"
 
-rm -f "$DEST_DIR/lin_x64/x52plugin.xpl"
+rm -f "$DEST_DIR/lin_x64/x52plugin.xpl" "$DEST_DIR/lin_x64/x52-plugin.xpl"
 cp -f "$PLUGIN_BIN" "$DEST_DIR/lin_x64/x52-plugin.xpl"
 chmod 755 "$DEST_DIR/lin_x64/x52-plugin.xpl"
 
@@ -251,11 +251,9 @@ if [[ "$SKIP_UDEV" == false && -f "$UDEV_SRC" ]]; then
         fi
 
         if [[ "$install_udev" == true ]]; then
-            run_privileged install -m 644 "$UDEV_SRC" "$UDEV_DEST"
-            run_privileged udevadm control --reload-rules
-            run_privileged udevadm trigger --subsystem-match=usb --subsystem-match=hidraw || true
+            run_privileged sh -c 'install -m 644 "$1" "$2" && udevadm control --reload-rules && (udevadm trigger --subsystem-match=usb --subsystem-match=hidraw || true)' _ "$UDEV_SRC" "$UDEV_DEST"
             echo "Installed udev rules to $UDEV_DEST"
-            echo "Note: Unplug and replug the X52 Pro (or log out/in) if currently connected."
+            echo "Note: Unplug and replug the X52 Pro (or log out/in) if permissions do not take effect immediately."
         else
             echo "Skipped udev rules installation."
         fi

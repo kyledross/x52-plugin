@@ -31,15 +31,16 @@ This plugin enables per-aircraft, mode-aware and shifted button mapping, MFD con
    - **3×16 MFD Text:** Line 1 displays Mode/Shift/Clutch state; Line 2 displays the pressed button's `Description` (or `Ready` / `Unmapped`); Line 3 displays the active aircraft name (`acf_ui_name`, fitted to 16 characters).
    - **MFD Tab Controls:** MFD brightness slider (`0..128`), Clock 1/2/3 synchronization (12h/24h format, Clock 2/3 timezone offsets, source toggle between System Time and Simulator Time), Date format (`DD-MM-YY`, `MM-DD-YY`, `YY-MM-DD`), and Clutch settings (`Enable Clutch Mode`, `Latched Clutch Button`).
    - **Clutch Safe Mode:** Suppresses simulator command/dataref execution while engaged and flashes the Clutch & POV2 LEDs (`0xb4`), letting the pilot press buttons to inspect their MFD descriptions safely.
-5. **LEDs Tab (Hardware-Accurate Options):**
-   - Global LED brightness slider (`0..128`).
+5. **LEDs Tab (Static & DataRef-Driven Rules):**
+   - Per-aircraft LED brightness slider (`0..128`).
    - 9 bi-color LEDs (`Fire A`, `Fire B`, `POV 2`, `Fire D`, `Fire E`, `Clutch`, `T1/T2`, `T3/T4`, `T5/T6`) offer `Off`, `Red`, `Amber`, `Green`.
    - 2 single-color LEDs (`Fire`, `Throttle`) offer `Off`, `On`.
-   - Adjusting sliders or LED dropdowns triggers immediate live hardware preview.
+   - Ordered per-LED DataRef rules evaluated top-to-bottom at 20 Hz (first match wins, falling back to the default color) with scalar or `dataref[N]` targets, operators (`==`, `!=`, `>`, `>=`, `<`, `<=`), optional mode filter (`1`/`2`/`3`), and optional 2 Hz software blinking.
+   - Rapid ~5.5 Hz LED identification blinking while configuring an LED card, plus live DataRef value readouts.
 6. **Configuration UI (`X-52 Config`) & Suppression:**
-   - Opened via **Plugins → X-52 Config** using X-Plane SDK 4.4.0's native CEF browser window (`xplm_WindowContentTypeBrowser`).
-   - **Simulator execution is suppressed while the `X-52 Config` window is visible**: pressing controller buttons only highlights/scrolls to the matching `(button, mode, shifted)` row—or creates a new row if none exists—without triggering cockpit actions.
-   - Explicit **Save** and **Discard** buttons (with unsaved-changes indicator). Clicking **Discard** (or closing without saving) reverts any live-previewed MFD/LED changes back to the last saved state.
+   - Opened via **Plugins → X-52 Config** (or command `com/kyleross/x52plugin/toggle_config`) using X-Plane SDK 4.4.0's native CEF browser window (`xplm_WindowContentTypeBrowser`).
+   - **Simulator execution is suppressed while the `X-52 Config` window is visible**: pressing controller buttons highlights/scrolls or creates the matching `(button, mode, shifted)` row on the **Buttons** tab, selects/identifies the associated LED on the **LEDs** tab, and is ignored on the **MFD** tab.
+   - Explicit **Save** (validating duplicate `(button, mode, shifted)` rows and `adjust_dataref_with_wrap` bounds) and **Discard** buttons. Clicking **Discard** or closing the window reverts both hardware MFD/LEDs and unsaved UI drafts back to the last saved state, and pauses background DataRef polling while hidden.
 7. **Hotplug & Disconnect Resilience:**
    - Handles absent controller at startup, mid-flight disconnect, and reconnection at any time, restoring MFD text, brightness, LED states, shift indicator, and clock/date automatically.
 8. **Installation, Removal & Licensing:**
@@ -52,8 +53,10 @@ This plugin enables per-aircraft, mode-aware and shifted button mapping, MFD con
 
 ```text
 x52-plugin/
-├── .github/workflows/build.yml   # CI build & test workflow using Docker
-├── CMakeLists.txt
+├── .github/workflows/
+│   ├── build.yml                 # CI build & test workflow using Docker
+│   └── release.yml               # Release archive workflow on v* tags
+├── CMakeLists.txt                # Fetches XPLM440 SDK, nlohmann_json, hidapi, GoogleTest
 ├── CMakePresets.json
 ├── Dockerfile                    # Ubuntu 26.04 LTS container build environment
 ├── docker-build.sh               # Reproducible Docker/Podman build & test runner
@@ -71,22 +74,22 @@ x52-plugin/
 │       ├── x52-professional-hotas.pdf
 │       ├── x52-pro-hardware-protocol.md
 │       └── xplane-sdk-and-profiles.md
-├── SDK/                          # X-Plane SDK 4.4.0 headers
 ├── resources/
-│   └── 60-saitek-x52pro.rules    # Linux udev permissions for 06a3:0762 (usb + hidraw)
+│   ├── 60-saitek-x52pro.rules    # Linux udev permissions for 06a3:0762 (usb + hidraw)
+│   └── x52plugin.lds             # Linker version script exporting only XPlugin* entrypoints
 ├── src/
 │   ├── plugin_main.cpp           # XPluginStart/Stop/Enable/Disable, flight loop, menu, messages
-│   ├── hardware/                 # IX52Device, X52HidReader, X52UsbWriter, hotplug manager
-│   ├── aircraft/                 # AircraftDetector, AircraftMappingRepository, GlobalSettingsRepository
-│   ├── engine/                   # DataRefUtils (name[N]), MappingEngine, ClutchController, MfdPresenter
-│   ├── catalog/                  # Commands.txt + DataRefs.txt + XPLM400 live dataref search
-│   ├── xplane/                   # IXPlaneApi wrapper around XPLM commands & typed/array datarefs
-│   └── ui/                       # BrowserWindow controller + XPLMWindowAddBrowserFunction bridge
+│   ├── hardware/                 # X52Protocol, X52ReportEdgeTracker, IX52Device, X52Device
+│   ├── aircraft/                 # AircraftConfig, AircraftDetector, ConfigRepository
+│   ├── engine/                   # DataRefUtils, MappingEngine, ClutchController, MfdPresenter, LedController
+│   ├── catalog/                  # SimulatorCatalog + WebApiCommandFetcher (GET /api/v2/commands)
+│   ├── xplane/                   # IXPlaneApi, XPlaneApiImpl
+│   └── ui/                       # BrowserBridge, BrowserWindow
 ├── ui/                           # Bundled HTML/CSS/JS loaded via file://
 │   ├── index.html
 │   ├── style.css
 │   └── app.js
-└── tests/                        # GoogleTest unit & integration tests
+└── tests/                        # GoogleTest / GoogleMock unit tests
 ```
 
 Deployed layout inside X-Plane (`Resources/plugins/x52-plugin/`):
@@ -103,24 +106,21 @@ Resources/plugins/x52-plugin/
 ```
 
 ### 2.1 Hardware Layer (`src/hardware/`)
-- **`IX52Device`:** Mockable interface for device connection state, button/mode/pinky events, and MFD/LED/clock updates.
-- **`X52HidReader` (Worker Thread):**
-  - Opens `0x06a3:0762` via `hidapi` (`hidapi-hidraw`) without detaching `usbhid`.
-  - Reads 15-byte HID reports (timeout polling for clean shutdown/disconnect), ignores Main POV 1 (byte `13`), decodes buttons `0..38` and Mode `1..3` (preserving last valid mode across detent zero transitions).
-  - Pushes edge events (`pressed`/`released`, `button_id`, `mode`, `pinky_shifted`) to a thread-safe queue drained on X-Plane's main thread.
-- **`X52UsbWriter` (Worker Thread):**
-  - Sends EP0 vendor control transfers (`bmRequestType=0x40`, `bRequest=0x91`, `wLength=0`) via `libusb-1.0` without detaching `usbhid`.
-  - Coalesces dirty state (3 MFD lines, MFD brightness, LED brightness, 11 LED states, Shift icon, Blink indicator, Clock 1/2/3, Date) and paces transfers (~2 ms delay, up to 3 retries).
-- **Hotplug & Reconnect Manager:**
-  - Closes handles cleanly on disconnect (`LIBUSB_ERROR_NO_DEVICE` / HID I/O error), polls or handles libusb hotplug reconnect events, and re-applies the full hardware state (MFD, LEDs, brightness, shift, clock/date) upon reconnection.
+- **`X52Protocol` & `X52ReportEdgeTracker`:** Single source of truth for button IDs (`0..38`), LED IDs, USB EP0 control transfer encoding, UTF-8-to-ASCII MFD line sanitization, and stateful HID report edge tracking (establishing baseline mode selector bits without swallowing an initial button press).
+- **`IX52Device`:** Mockable interface for device connection state, permission/access diagnostics (`ConnectionError()`), button/mode/pinky events, and MFD/LED/clock updates.
+- **`X52Device` (Background Reader & Writer Threads):**
+  - Reader thread opens `0x06a3:0x0762` via `hidapi` (`hidapi-hidraw`) without detaching `usbhid`, reads 15-byte HID reports, ignores Main POV 1 (byte `13`), and pushes edge events to a thread-safe queue drained on X-Plane's main thread.
+  - Writer thread opens `0x06a3:0x0762` via `libusb-1.0` without detaching `usbhid`, coalesces dirty state (3 MFD lines, MFD/LED brightness, 11 LED states, Shift icon, Blink indicator, Clock 1/2/3, Date), paces transfers (~2 ms delay, up to 3 retries), and treats persistent/disconnect transfer failures as device loss for automatic reconnect recovery.
+  - Both threads use condition-variable waits for immediate shutdown on `XPluginDisable` / `XPluginStop` and flush a clean power-up MFD/LED state before closing.
 
 ### 2.2 Aircraft & Persistence Layer (`src/aircraft/`)
 - **`AircraftDetector`:**
   - Reads `sim/aircraft/view/acf_relative_path` (unique key) and `sim/aircraft/view/acf_ui_name` (display name) on `XPLM_MSG_PLANE_LOADED` (`param == 0`), `XPLM_MSG_PLANE_UNLOADED`, and periodic flight-loop checks (every 20 frames).
-- **`AircraftMappingRepository`:**
-  - Maps `acf_relative_path` deterministically to `mappings/<sanitized_key>.json` (e.g., SHA-shortened or slugified relative path so filenames stay valid and collision-free) using atomic temp-file writes.
+- **`ConfigRepository`:**
+  - Persists per-aircraft `AircraftConfig` files (`mappings/<sanitized_name>.json`, hashed on `uiName` collision) and global `GlobalSettings` (`settings.json`) using atomic temp-file renames.
+  - Logs JSON parse/write errors via `IXPlaneApi` without overwriting or duplicating broken hand-edited files.
   - Creates a blank stubbed JSON on first load for an aircraft; lists all saved aircraft (`aircraft_relative_path`, `aircraft_name`, filename) for the UI's **"Copy From..."** feature.
-  - Per-aircraft JSON schema (`v1`):
+  - Per-aircraft JSON schema (`v1`, with optional `leds.rules`):
     ```json
     {
       "schema_version": 1,
@@ -143,6 +143,18 @@ Resources/plugins/x52-plugin/
           "t1_t2": "green",
           "t3_t4": "green",
           "t5_t6": "green"
+        },
+        "rules": {
+          "fire_a": [
+            {
+              "dataref": "sim/cockpit2/autopilot/servos_on",
+              "op": ">=",
+              "value": 1.0,
+              "color": "green",
+              "mode": null,
+              "blink": false
+            }
+          ]
         }
       },
       "mappings": [
@@ -160,8 +172,7 @@ Resources/plugins/x52-plugin/
       ]
     }
     ```
-- **`GlobalSettingsRepository` (`settings.json`):**
-  - Stores global user preferences that apply across all aircraft:
+  - Global `settings.json` schema (`v1`):
     ```json
     {
       "schema_version": 1,
@@ -182,50 +193,35 @@ Resources/plugins/x52-plugin/
     ```
 
 ### 2.3 Mapping & Execution Engine (`src/engine/`)
-- **`DataRefUtils.h` (`ParseDataRef`):**
-  - Parses `"dataref_name[N]"` into `{name, index}` (`index = -1` for scalar datarefs).
+- **`DataRefUtils.h` (`ParseDataRef`, `ReadNumericDataRef`):**
+  - Parses `"dataref_name[N]"` into `{name, index}` (`index = -1` for scalar datarefs) and reads scalar/array numeric values uniformly.
 - **`MappingEngine`:**
-  - Evaluates `(button_id, mode, pinky_shifted)` against the active aircraft's mappings.
-  - **UI Suppression:** When `BrowserWindow::IsVisible()` is true, suppresses all simulator execution (and cleanly releases any held `command_hold` commands when the UI opens), routing button presses exclusively to UI row selection/creation.
+  - Evaluates `(button_id, mode, pinky_shifted)` against the active aircraft's mappings, caching resolved `XPLMCommandRef` and `XPLMDataRef` handles per aircraft and retrying unresolved handles on `XPLM_MSG_DATAREFS_ADDED`.
+  - **UI Suppression:** When `BrowserWindow::IsVisible()` is true, suppresses all simulator execution (releasing any held `command_hold` commands when the UI opens).
   - **Clutch Suppression:** When Clutch safe mode is active, suppresses simulator execution while displaying pressed button descriptions on MFD Line 2.
-  - **Execution via `IXPlaneApi`:**
-    - `command_once`: `XPLMCommandOnce` on press.
-    - `command_hold`: `XPLMCommandBegin` on press; `XPLMCommandEnd` on release (tracking active `XPLMCommandRef` per button ID).
-    - `set_dataref`: Typed write (`Int`, `Float`, `Double`, `IntArray[N]`, `FloatArray[N]`) on press.
-    - `adjust_dataref`: Typed read + signed delta + optional `min`/`max` clamp + typed write (`std::lround` for integer/int-array datarefs) on press.
-- **`ClutchController`:** Implements momentary hold vs. latched toggle on Clutch (`30`) and controls Clutch/POV2 blink state (`0xb4`).
+  - **Execution via `IXPlaneApi`:** `command_once`, `command_hold`, `set_dataref`, `adjust_dataref`, and `adjust_dataref_with_wrap`.
+- **`ClutchController`:** Implements momentary hold vs. latched toggle on Clutch (`30`), disengaging cleanly if reconfigured from latched to momentary while released.
 - **`MfdPresenter`:**
-  - Formats 3×16 lines (Line 1: Mode/Shift/Clutch; Line 2: pressed button `Description` or `Ready`/`Unmapped`; Line 3: `acf_ui_name`).
-  - Syncs `SHIFT` icon (`0xfd`) and drives Clock 1/2/3 (`0xc0`–`0xc2`) + Date (`0xc4`, `0xc8`) on connect and minute rollover.
+  - Formats 3×16 lines with UTF-8 transliteration (Line 1: Mode/Shift/Clutch; Line 2: pressed button `Description` or `Ready`/`Unmapped`; Line 3: `acf_ui_name`).
+  - Syncs `SHIFT` icon (`0xfd`), Clutch blink (`0xb4`), Clock 1/2/3 (`0xc0`–`0xc2`), and UTC Date (`0xc4`, `0xc8`, accounting for UTC vs. local day offsets in Simulator Clock mode), and restores centered power-up MFD text with LEDs off on shutdown.
+- **`LedController`:**
+  - Evaluates ordered per-LED DataRef rules at 20 Hz with cached DataRef handles, mode filtering, 2 Hz software blinking, and ~5.5 Hz rapid LED identification while configuring an LED card in the UI.
 
 ### 2.4 Simulator Catalog (`src/catalog/`)
-- Parses `Resources/plugins/Commands.txt` and `Resources/plugins/DataRefs.txt` on startup.
-- Merges live registered datarefs via `XPLMCountDataRefs`, `XPLMGetDataRefsByIndex`, and `XPLMGetDataRefInfo`, refreshing on `XPLM_MSG_DATAREFS_ADDED`.
-- Provides fast server-side substring/fuzzy search over the browser bridge for the UI's searchable comboboxes (supporting custom free-text entries for aircraft-specific commands or indexed `dataref[N]` targets).
+- **`SimulatorCatalog`:** Parses `Resources/plugins/Commands.txt` and `Resources/plugins/DataRefs.txt` on startup, merges live registered datarefs via `XPLMCountDataRefs` / `XPLMGetDataRefInfo` on `XPLM_MSG_DATAREFS_ADDED`, and merges live commands from `WebApiCommandFetcher`.
+- **`WebApiCommandFetcher`:** Queries `GET http://127.0.0.1:<port>/api/v2/commands` (honoring `--web_server_port`) asynchronously on a non-blocking `poll()` worker thread so custom aircraft and plugin commands appear in autocomplete without stalling the flight loop.
 
 ### 2.5 Browser UI (`src/ui/` + `ui/`)
-- Registers **Plugins → X-52 Config** menu item to toggle the `XPLM440` browser window (`XPLMCreateWindowEx` with `contentType = xplm_WindowContentTypeBrowser`, `XPLMWindowSetURL("file://...")`).
-- **Header & Footer:**
-  - Top bar: Active Aircraft name (`acf_ui_name`), controller connection badge, current Mode/Shift indicator, and unsaved-changes badge.
-  - Bottom bar: **Save** and **Discard** buttons.
-- **Tab 1 — MFD:**
-  - MFD Brightness slider (`0..128`, live preview).
-  - Clutch Settings (`Enable Clutch Mode`, `Latched Clutch Button`).
-  - Clock & Date Settings (`Time Source`: System / Simulator; Clock 1 12h/24h; Clock 2 & Clock 3 GMT/Base offset & 12h/24h; Date Format: `MM-DD-YY`, `DD-MM-YY`, `YY-MM-DD`).
-- **Tab 2 — LEDs:**
-  - Global LED Brightness slider (`0..128`, live preview).
-  - Per-LED dropdowns with live preview: `Fire` (`Off`/`On`), `Throttle` (`Off`/`On`), and `Fire A`, `Fire B`, `POV 2`, `Fire D`, `Fire E`, `Clutch`, `T1/T2`, `T3/T4`, `T5/T6` (`Off`/`Red`/`Amber`/`Green`).
-- **Tab 3 — Buttons:**
-  - **Copy From...** dropdown (listing other configured aircraft) + **Copy Mappings** button (populates current draft; user confirms with **Save** or backs out with **Discard**).
-  - Mapping Grid: `Button`, `Mode (1/2/3)`, `Shifted (True/False)`, `Description`, `Behavior (command_once / command_hold / set_dataref / adjust_dataref)`, `Command / DataRef` (searchable combobox with custom entry & `[N]` array hint), `Value`, `Min`, `Max`, and `Delete`.
-  - Live Button Capture (pushed via `XPLMWindowInjectScript`): pressing any mappable controller button highlights & scrolls its existing `(button, mode, shifted)` row into view, or inserts and focuses a new row pre-filled with `(button, mode, shifted)`.
-- **JS ↔ C++ Bridge (`XPLMWindowAddBrowserFunction` + `XPLMReturnString`):**
-  - `getInitialState()` — returns active aircraft info, known aircraft list, connection status, saved aircraft mapping JSON, and global settings JSON.
-  - `searchCommands(query)` / `searchDataRefs(query)` — returns top matching entries.
-  - `previewHardware(settingsJson)` — applies live MFD/LED preview without persisting to disk.
-  - `copyFromAircraft(relativePath)` — returns another aircraft's mappings for loading into the draft.
-  - `saveConfig(payloadJson)` — persists per-aircraft JSON + `settings.json`, updates active runtime state, and applies to hardware.
-  - `discardConfig()` — returns last saved state and restores hardware MFD/LEDs to saved values.
+- Registers **Plugins → X-52 Config** menu item and `com/kyleross/x52plugin/toggle_config` command to toggle the `XPLM440` browser window (`XPLMCreateWindowEx` with `contentType = xplm_WindowContentTypeBrowser` and RFC 3986 percent-encoded `file://` URL).
+- **JS ↔ C++ Bridge (`BrowserBridge` + `XPLMWindowAddBrowserFunction`):**
+  - `getInitialState()` — returns active aircraft info, known aircraft list, connection status/error, hardware metadata, saved aircraft config, and global settings.
+  - `searchCommands(req)` / `searchDataRefs(req)` — returns top matching catalog entries.
+  - `readDataRefs(req)` — reads live numeric DataRef values (with handle caching) while the LEDs tab is visible.
+  - `identifyLed(req)` — starts or clears rapid ~5.5 Hz hardware identification on the selected LED.
+  - `previewHardware(req)` — applies live MFD/LED/clock preview without persisting to disk.
+  - `copyFromAircraft(req)` — copies another aircraft's mappings (and optionally MFD/LED settings and rules) into the current draft.
+  - `saveConfig(req)` — persists per-aircraft JSON + `settings.json`, updates runtime controllers, and applies to hardware.
+  - `discardConfig()` — restores saved state and reverts hardware MFD/LEDs; closing the window pushes `windowVisibility` (`visible: false`) to pause live polling and reset unsaved UI drafts in lockstep with hardware revert.
 
 ---
 

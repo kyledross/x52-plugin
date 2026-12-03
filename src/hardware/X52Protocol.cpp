@@ -113,6 +113,93 @@ uint16_t MakeLedValue(uint8_t ledId, bool on) {
     return static_cast<uint16_t>((static_cast<uint16_t>(ledId) << 8) | (on ? 1u : 0u));
 }
 
+constexpr uint64_t kModeButtonsMask =
+    (uint64_t{1} << static_cast<int>(X52Button::Mode1)) |
+    (uint64_t{1} << static_cast<int>(X52Button::Mode2)) |
+    (uint64_t{1} << static_cast<int>(X52Button::Mode3));
+
+uint32_t DecodeNextUtf8Codepoint(std::string_view text, std::size_t& pos) {
+    const auto b0 = static_cast<uint8_t>(text[pos]);
+    if (b0 < 0x80u) {
+        ++pos;
+        return b0;
+    }
+    if ((b0 & 0xE0u) == 0xC0u && pos + 1 < text.size()) {
+        const auto b1 = static_cast<uint8_t>(text[pos + 1]);
+        if ((b1 & 0xC0u) == 0x80u) {
+            const uint32_t cp = ((static_cast<uint32_t>(b0 & 0x1Fu) << 6) |
+                                 static_cast<uint32_t>(b1 & 0x3Fu));
+            if (cp >= 0x80u) {
+                pos += 2;
+                return cp;
+            }
+        }
+    } else if ((b0 & 0xF0u) == 0xE0u && pos + 2 < text.size()) {
+        const auto b1 = static_cast<uint8_t>(text[pos + 1]);
+        const auto b2 = static_cast<uint8_t>(text[pos + 2]);
+        if ((b1 & 0xC0u) == 0x80u && (b2 & 0xC0u) == 0x80u) {
+            const uint32_t cp = ((static_cast<uint32_t>(b0 & 0x0Fu) << 12) |
+                                 (static_cast<uint32_t>(b1 & 0x3Fu) << 6) |
+                                 static_cast<uint32_t>(b2 & 0x3Fu));
+            if (cp >= 0x800u) {
+                pos += 3;
+                return cp;
+            }
+        }
+    } else if ((b0 & 0xF8u) == 0xF0u && pos + 3 < text.size()) {
+        const auto b1 = static_cast<uint8_t>(text[pos + 1]);
+        const auto b2 = static_cast<uint8_t>(text[pos + 2]);
+        const auto b3 = static_cast<uint8_t>(text[pos + 3]);
+        if ((b1 & 0xC0u) == 0x80u && (b2 & 0xC0u) == 0x80u && (b3 & 0xC0u) == 0x80u) {
+            const uint32_t cp = ((static_cast<uint32_t>(b0 & 0x07u) << 18) |
+                                 (static_cast<uint32_t>(b1 & 0x3Fu) << 12) |
+                                 (static_cast<uint32_t>(b2 & 0x3Fu) << 6) |
+                                 static_cast<uint32_t>(b3 & 0x3Fu));
+            if (cp >= 0x10000u && cp <= 0x10FFFFu) {
+                pos += 4;
+                return cp;
+            }
+        }
+    }
+    ++pos;
+    return 0xFFFDu;
+}
+
+char TransliterateCodepointToAscii(uint32_t cp) {
+    if (cp >= 0x20u && cp <= 0x7Eu) {
+        return static_cast<char>(cp);
+    }
+    if (cp == 0x00A0u) {
+        return ' ';
+    }
+    if ((cp >= 0x2010u && cp <= 0x2015u) || cp == 0x2212u) {
+        return '-';
+    }
+    if (cp == 0x2018u || cp == 0x2019u) {
+        return '\'';
+    }
+    if (cp == 0x201Cu || cp == 0x201Du) {
+        return '"';
+    }
+    if (cp >= 0x00C0u && cp <= 0x00C5u) return 'A';
+    if (cp == 0x00C7u) return 'C';
+    if (cp >= 0x00C8u && cp <= 0x00CBu) return 'E';
+    if (cp >= 0x00CCu && cp <= 0x00CFu) return 'I';
+    if (cp == 0x00D1u) return 'N';
+    if ((cp >= 0x00D2u && cp <= 0x00D6u) || cp == 0x00D8u) return 'O';
+    if (cp >= 0x00D9u && cp <= 0x00DCu) return 'U';
+    if (cp == 0x00DDu) return 'Y';
+    if (cp >= 0x00E0u && cp <= 0x00E5u) return 'a';
+    if (cp == 0x00E7u) return 'c';
+    if (cp >= 0x00E8u && cp <= 0x00EBu) return 'e';
+    if (cp >= 0x00ECu && cp <= 0x00EFu) return 'i';
+    if (cp == 0x00F1u) return 'n';
+    if ((cp >= 0x00F2u && cp <= 0x00F6u) || cp == 0x00F8u) return 'o';
+    if (cp >= 0x00F9u && cp <= 0x00FCu) return 'u';
+    if (cp == 0x00FDu || cp == 0x00FFu) return 'y';
+    return ' ';
+}
+
 } // namespace
 
 std::string_view ButtonName(int buttonId) {
@@ -211,6 +298,45 @@ bool ParseX52ProHidReport(std::span<const uint8_t> data,
     return true;
 }
 
+void X52ReportEdgeTracker::Reset() {
+    m_hasBaseline = false;
+    m_prevButtons = 0;
+}
+
+bool X52ReportEdgeTracker::ProcessReport(std::span<const uint8_t> report,
+                                         X52InputState& outState,
+                                         std::vector<X52ButtonEvent>& outEvents) {
+    if (!ParseX52ProHidReport(report, outState, m_lastMode)) {
+        return false;
+    }
+
+    m_lastMode = outState.mode;
+
+    if (!m_hasBaseline) {
+        m_prevButtons = outState.buttonMask & kModeButtonsMask;
+        m_hasBaseline = true;
+    }
+
+    const uint64_t changed = m_prevButtons ^ outState.buttonMask;
+    if (changed != 0) {
+        for (int b = 0; b < kButtonCount; ++b) {
+            const uint64_t bit = uint64_t{1} << b;
+            if ((changed & bit) != 0) {
+                const bool pressed = (outState.buttonMask & bit) != 0;
+                outEvents.push_back(X52ButtonEvent{
+                    .button = b,
+                    .pressed = pressed,
+                    .mode = outState.mode,
+                    .shifted = outState.pinkyPressed,
+                });
+            }
+        }
+        m_prevButtons = outState.buttonMask;
+    }
+
+    return true;
+}
+
 bool IsModifierButton(int buttonId) {
     return buttonId == static_cast<int>(X52Button::Pinky) ||
            buttonId == static_cast<int>(X52Button::Mode1) ||
@@ -288,6 +414,17 @@ std::vector<X52ControlTransfer> BuildLedTransfers(X52LedId led, X52LedColor colo
     };
 }
 
+std::string SanitizeMfdText(std::string_view text, std::size_t maxChars) {
+    std::string out;
+    out.reserve(std::min(text.size(), maxChars));
+    std::size_t pos = 0;
+    while (pos < text.size() && out.size() < maxChars) {
+        const uint32_t cp = DecodeNextUtf8Codepoint(text, pos);
+        out.push_back(TransliterateCodepointToAscii(cp));
+    }
+    return out;
+}
+
 std::vector<X52ControlTransfer> BuildMfdLineTransfers(uint8_t lineIndex,
                                                       std::string_view text) {
     if (lineIndex >= kMfdLines) {
@@ -301,15 +438,13 @@ std::vector<X52ControlTransfer> BuildMfdLineTransfers(uint8_t lineIndex,
     // Clear the line before writing new character pairs
     transfers.push_back({static_cast<uint16_t>(lineCmd | kMfdClearMask), 0});
 
-    const std::size_t len = std::min(text.size(), kMfdLineChars);
+    const std::string sanitized = SanitizeMfdText(text, kMfdLineChars);
+    const std::size_t len = sanitized.size();
     for (std::size_t i = 0; i < len; i += 2) {
-        auto sanitize = [](char ch) -> uint8_t {
-            const auto u = static_cast<uint8_t>(ch);
-            return (u >= 0x20 && u <= 0x7E) ? u : static_cast<uint8_t>(' ');
-        };
-
-        const uint8_t evenChar = sanitize(text[i]);
-        const uint8_t oddChar = (i + 1 < len) ? sanitize(text[i + 1]) : static_cast<uint8_t>(' ');
+        const auto evenChar = static_cast<uint8_t>(sanitized[i]);
+        const auto oddChar = (i + 1 < len)
+            ? static_cast<uint8_t>(sanitized[i + 1])
+            : static_cast<uint8_t>(' ');
         const uint16_t packed = static_cast<uint16_t>((static_cast<uint16_t>(oddChar) << 8) | evenChar);
         transfers.push_back({lineCmd, packed});
     }

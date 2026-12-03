@@ -310,6 +310,87 @@ TEST(MappingEngineTest, SuppressesActionsWhenUiOpenOrClutchEngaged) {
     EXPECT_FALSE(engine.IsClutchEngaged());
 }
 
+TEST(MappingEngineTest, MomentaryClutchAndLatchedToMomentaryTransitionDisengagesCleanly) {
+    NiceMock<x52::testing::MockXPlaneApi> xp;
+    MappingEngine engine(xp);
+
+    aircraft::GlobalSettings gs;
+    gs.clutchEnabled = true;
+    gs.clutchLatched = false;
+    engine.SetGlobalSettings(gs);
+
+    // Momentary press engages, release disengages
+    EXPECT_TRUE(engine.HandleButtonEvent({static_cast<int>(X52Button::Clutch), true, 1, false}).clutchStateChanged);
+    EXPECT_TRUE(engine.IsClutchEngaged());
+    EXPECT_TRUE(engine.HandleButtonEvent({static_cast<int>(X52Button::Clutch), false, 1, false}).clutchStateChanged);
+    EXPECT_FALSE(engine.IsClutchEngaged());
+
+    // Switch to latched, engage and release physical button
+    gs.clutchLatched = true;
+    engine.SetGlobalSettings(gs);
+    engine.HandleButtonEvent({static_cast<int>(X52Button::Clutch), true, 1, false});
+    engine.HandleButtonEvent({static_cast<int>(X52Button::Clutch), false, 1, false});
+    ASSERT_TRUE(engine.IsClutchEngaged());
+
+    // Switching settings back to momentary while button is not held must disengage Clutch
+    gs.clutchLatched = false;
+    engine.SetGlobalSettings(gs);
+    EXPECT_FALSE(engine.IsClutchEngaged());
+}
+
+TEST(MappingEngineTest, CachesCommandAndDataRefHandlesAndRetriesUnresolvedAfterNotification) {
+    NiceMock<x52::testing::MockXPlaneApi> xp;
+    MappingEngine engine(xp);
+
+    int cmdToken = 1;
+    int drToken = 2;
+    bool registered = false;
+
+    aircraft::AircraftConfig cfg;
+    cfg.mappings.push_back(aircraft::ButtonMapping{
+        .button = 2,
+        .mode = 1,
+        .shifted = false,
+        .description = "Cached Cmd",
+        .type = aircraft::MappingBehavior::CommandOnce,
+        .target = "custom/cmd",
+    });
+    cfg.mappings.push_back(aircraft::ButtonMapping{
+        .button = 3,
+        .mode = 1,
+        .shifted = false,
+        .description = "Cached DataRef",
+        .type = aircraft::MappingBehavior::SetDataRef,
+        .target = "custom/dr",
+        .value = 1.0,
+    });
+    engine.SetAircraftConfig(cfg);
+
+    // First attempt before registration fails; after registration, handle is resolved once and reused.
+    EXPECT_CALL(xp, FindCommand("custom/cmd"))
+        .Times(2)
+        .WillRepeatedly([&](const std::string&) -> void* { return registered ? &cmdToken : nullptr; });
+    EXPECT_CALL(xp, CommandOnce(&cmdToken)).Times(2);
+
+    EXPECT_CALL(xp, FindDataRef("custom/dr"))
+        .Times(2)
+        .WillRepeatedly([&](const std::string&) -> void* { return registered ? &drToken : nullptr; });
+    EXPECT_CALL(xp, CanWriteDataRef(&drToken)).WillOnce(Return(true));
+    EXPECT_CALL(xp, GetDataRefTypes(&drToken)).WillOnce(Return(static_cast<int>(xp::DataRefType::Int)));
+    EXPECT_CALL(xp, SetDatai(&drToken, 1)).Times(2);
+
+    engine.HandleButtonEvent({2, true, 1, false});
+    engine.HandleButtonEvent({3, true, 1, false});
+
+    registered = true;
+    engine.NotifyDataRefsAdded();
+
+    engine.HandleButtonEvent({2, true, 1, false});
+    engine.HandleButtonEvent({2, true, 1, false}); // uses cached command handle
+    engine.HandleButtonEvent({3, true, 1, false});
+    engine.HandleButtonEvent({3, true, 1, false}); // uses cached dataref handle
+}
+
 TEST(MfdPresenterTest, FormatsDisplayAndDeduplicatesClockSync) {
     NiceMock<x52::testing::MockX52Device> dev;
     NiceMock<x52::testing::MockXPlaneApi> xp;
@@ -332,6 +413,40 @@ TEST(MfdPresenterTest, FormatsDisplayAndDeduplicatesClockSync) {
     presenter.SyncClockAndDate(gs, xp, sampleTime, false);
     // Second call with identical minute/date is deduplicated
     presenter.SyncClockAndDate(gs, xp, sampleTime, false);
+}
+
+TEST(MfdPresenterTest, SyncsSimulatorZuluClockAndAdjustsUtcDateAcrossMidnight) {
+    NiceMock<x52::testing::MockX52Device> dev;
+    NiceMock<x52::testing::MockXPlaneApi> xp;
+    MfdPresenter presenter(dev);
+
+    int zuluDr = 1;
+    int localDr = 2;
+    int daysDr = 3;
+    EXPECT_CALL(xp, FindDataRef("sim/time/zulu_time_sec")).WillOnce(Return(&zuluDr));
+    EXPECT_CALL(xp, FindDataRef("sim/time/local_time_sec")).WillOnce(Return(&localDr));
+    EXPECT_CALL(xp, FindDataRef("sim/time/local_date_days")).WillOnce(Return(&daysDr));
+
+    // Local time is 21:00 on Jan 10 (dayOfYear=9), while Zulu time is 02:30 next day (Jan 11).
+    EXPECT_CALL(xp, GetDataf(&zuluDr)).WillOnce(Return(2.5f * 3600.0f));
+    EXPECT_CALL(xp, GetDataf(&localDr)).WillOnce(Return(21.0f * 3600.0f));
+    EXPECT_CALL(xp, GetDatai(&daysDr)).WillOnce(Return(9));
+
+    X52ClockConfig capturedClock{};
+    X52DateConfig capturedDate{};
+    EXPECT_CALL(dev, SetClock(_)).WillOnce(::testing::SaveArg<0>(&capturedClock));
+    EXPECT_CALL(dev, SetDate(_)).WillOnce(::testing::SaveArg<0>(&capturedDate));
+
+    aircraft::GlobalSettings gs;
+    gs.clockSource = aircraft::ClockSource::Simulator;
+    const std::time_t sample2026 = 1781481600; // 2026 UTC year reference
+    presenter.SyncClockAndDate(gs, xp, sample2026, true);
+
+    EXPECT_EQ(capturedClock.clock1Hour, 2);
+    EXPECT_EQ(capturedClock.clock1Minute, 30);
+    EXPECT_EQ(capturedDate.year2Digit, 26);
+    EXPECT_EQ(capturedDate.month, 1);
+    EXPECT_EQ(capturedDate.day, 11);
 }
 
 TEST(MfdPresenterTest, AppliesShutdownStateWithLedsOffAndCenteredDefaultMfdText) {

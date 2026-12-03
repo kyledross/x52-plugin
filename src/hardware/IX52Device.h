@@ -26,16 +26,6 @@
 namespace x52 {
 
 /**
- * @brief Discrete button press or release event emitted by the hardware reader.
- */
-struct X52ButtonEvent {
-    int button = 0;
-    bool pressed = false;
-    int mode = 1;
-    bool shifted = false;
-};
-
-/**
  * @brief Clock configuration parameters for MFD clocks 1..3.
  */
 struct X52ClockConfig {
@@ -95,6 +85,7 @@ public:
     virtual void Stop() = 0;
 
     virtual bool IsConnected() const = 0;
+    virtual std::string ConnectionError() const { return {}; }
     virtual int CurrentMode() const = 0;
     virtual bool IsPinkyShifted() const = 0;
     virtual bool IsClutchPressed() const = 0;

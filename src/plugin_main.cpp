@@ -58,11 +58,11 @@ XPLMCommandRef gToggleConfigCmd = nullptr;
 XPLMFlightLoopID gFlightLoopId = nullptr;
 
 bool gPrevConnected = false;
+std::string gPrevDeviceError;
 int gPrevMode = 1;
 bool gPrevShifted = false;
 bool gPrevClutch = false;
 bool gPrevUiVisible = false;
-bool gInitialLiveCommandsRequested = false;
 int gLastAircraftPollFrame = -100;
 
 std::filesystem::path ResolvePluginRoot() {
@@ -169,10 +169,6 @@ float FlightLoopCallback(float inElapsedSinceLastCall,
 
     PollAircraftIfNeeded(inCounter, false);
 
-    if (!gInitialLiveCommandsRequested && gCommandFetcher) {
-        gInitialLiveCommandsRequested = true;
-        gCommandFetcher->RequestRefresh();
-    }
     if (gCommandFetcher && gCatalog) {
         if (const auto liveCommands = gCommandFetcher->TakePendingCommands()) {
             const std::size_t added = gCatalog->MergeLiveCommands(*liveCommands);
@@ -188,14 +184,20 @@ float FlightLoopCallback(float inElapsedSinceLastCall,
     if (!gPrevUiVisible && uiVisible && gCommandFetcher) {
         gCommandFetcher->RequestRefresh();
     }
-    if (gPrevUiVisible && !uiVisible && gBridge) {
-        // Restore saved MFD/LED state if the user closed the window via the title-bar button.
-        gBridge->RestoreSavedHardware();
+    if (gPrevUiVisible && !uiVisible) {
+        // Restore saved MFD/LED state and notify UI if closed via the title-bar button.
+        if (gBridge) {
+            gBridge->RestoreSavedHardware();
+        }
+        if (gBrowserWindow) {
+            gBrowserWindow->NotifyWindowHidden();
+        }
     }
     gPrevUiVisible = uiVisible;
     gEngine->SetUiSuppressed(uiVisible);
 
     const bool connected = gDevice->IsConnected();
+    const std::string deviceError = gDevice->ConnectionError();
     const bool justConnected = connected && !gPrevConnected;
     const bool justDisconnected = !connected && gPrevConnected;
 
@@ -203,9 +205,20 @@ float FlightLoopCallback(float inElapsedSinceLastCall,
         gEngine->ReleaseAllHeldCommands();
     }
 
+    bool errorChanged = (deviceError != gPrevDeviceError);
+    if (errorChanged) {
+        gPrevDeviceError = deviceError;
+        if (!deviceError.empty()) {
+            gXPlane->LogError(deviceError);
+        }
+    }
+
     const int mode = gDevice->CurrentMode();
     const bool shifted = gDevice->IsPinkyShifted();
-    bool stateChanged = (connected != gPrevConnected || mode != gPrevMode || shifted != gPrevShifted);
+    bool stateChanged = (connected != gPrevConnected ||
+                         mode != gPrevMode ||
+                         shifted != gPrevShifted ||
+                         errorChanged);
 
     if (connected && gLedController) {
         if (uiVisible) {
@@ -274,6 +287,7 @@ void ShutdownHardware() {
         gDevice->Stop();
     }
     gPrevConnected = false;
+    gPrevDeviceError.clear();
     gPrevUiVisible = false;
 }
 
@@ -290,7 +304,7 @@ PLUGIN_API int XPluginStart(char* outName, char* outSig, char* outDesc) {
 
     gXPlane = std::make_unique<x52::xp::XPlaneApiImpl>();
     gDevice = std::make_unique<x52::X52Device>();
-    gRepository = std::make_unique<x52::aircraft::ConfigRepository>(pluginRoot);
+    gRepository = std::make_unique<x52::aircraft::ConfigRepository>(pluginRoot, gXPlane.get());
     gDetector = std::make_unique<x52::aircraft::AircraftDetector>(*gXPlane);
     gEngine = std::make_unique<x52::engine::MappingEngine>(*gXPlane);
     gPresenter = std::make_unique<x52::engine::MfdPresenter>(*gDevice);
@@ -363,7 +377,6 @@ PLUGIN_API int XPluginEnable(void) {
     if (gDevice) {
         gDevice->Start();
     }
-    gInitialLiveCommandsRequested = false;
     if (gCommandFetcher) {
         gCommandFetcher->Start();
         gCommandFetcher->RequestRefresh();
@@ -418,6 +431,9 @@ PLUGIN_API void XPluginReceiveMessage(XPLMPluginID /*inFromWho*/,
         }
         if (gCommandFetcher) {
             gCommandFetcher->RequestRefresh();
+        }
+        if (gEngine) {
+            gEngine->NotifyDataRefsAdded();
         }
         if (gLedController) {
             gLedController->NotifyDataRefsAdded();

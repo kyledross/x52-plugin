@@ -45,6 +45,7 @@ public:
 
     void SetAircraftConfig(aircraft::AircraftConfig config);
     const aircraft::AircraftConfig& ActiveAircraftConfig() const { return m_config; }
+    void NotifyDataRefsAdded();
 
     void SetGlobalSettings(const aircraft::GlobalSettings& settings);
     void SetUiSuppressed(bool suppressed);
@@ -56,6 +57,15 @@ public:
     void ReleaseAllHeldCommands();
 
 private:
+    struct CachedDataRef {
+        void* handle = nullptr;
+        int types = 0;
+        bool writable = false;
+    };
+
+    void* ResolveCommand(const std::string& path);
+    const CachedDataRef& ResolveDataRef(const std::string& baseName);
+
     bool ExecuteMapping(const aircraft::ButtonMapping& mapping);
     bool ExecuteSetDataRef(const aircraft::ButtonMapping& mapping);
     bool ExecuteAdjustDataRef(const aircraft::ButtonMapping& mapping, bool wrap);
@@ -65,6 +75,8 @@ private:
     ClutchController m_clutch;
     bool m_uiSuppressed = false;
     std::unordered_map<int, void*> m_activeHoldCommands;
+    std::unordered_map<std::string, void*> m_commandCache;
+    std::unordered_map<std::string, CachedDataRef> m_dataRefCache;
 };
 
 } // namespace x52::engine

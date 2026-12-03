@@ -12,10 +12,10 @@
 # See the License for the specific language governing permissions and
 # limitations under the License.
 
-ACTION!="add", GOTO="x52pro_rules_end"
+ACTION=="remove", GOTO="x52pro_rules_end"
 
 # Logitech G / Saitek X52 Pro Flight Control System (06a3:0762)
 SUBSYSTEM=="usb", ATTRS{idVendor}=="06a3", ATTRS{idProduct}=="0762", MODE="0664", GROUP="input", TAG+="uaccess"
-SUBSYSTEM=="hidraw", ATTRS{idVendor}=="06a3", ATTRS{idProduct}=="0762", MODE="0640", GROUP="input", TAG+="uaccess"
+SUBSYSTEM=="hidraw", ATTRS{idVendor}=="06a3", ATTRS{idProduct}=="0762", MODE="0660", GROUP="input", TAG+="uaccess"
 
 LABEL="x52pro_rules_end"

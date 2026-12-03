@@ -73,10 +73,12 @@ std::string SanitizeStem(std::string_view raw) {
 
 } // namespace
 
-ConfigRepository::ConfigRepository(std::filesystem::path pluginRoot)
+ConfigRepository::ConfigRepository(std::filesystem::path pluginRoot,
+                                   xp::IXPlaneApi* logger)
     : m_pluginRoot(std::move(pluginRoot)),
       m_mappingsDir(m_pluginRoot / "mappings"),
-      m_settingsPath(m_pluginRoot / "settings.json") {}
+      m_settingsPath(m_pluginRoot / "settings.json"),
+      m_logger(logger) {}
 
 AircraftConfig ConfigRepository::LoadOrCreateAircraft(const std::string& relativePath,
                                                       const std::string& uiName) {
@@ -84,7 +86,7 @@ AircraftConfig ConfigRepository::LoadOrCreateAircraft(const std::string& relativ
     std::filesystem::create_directories(m_mappingsDir, ec);
 
     if (const auto existing = FindFileForAircraft(relativePath)) {
-        if (const auto jsonOpt = ReadJsonFile(*existing)) {
+        if (const auto jsonOpt = ReadJsonFile(*existing, m_logger)) {
             AircraftConfig cfg = AircraftConfig::FromJson(*jsonOpt);
             if (!uiName.empty() && cfg.aircraftName != uiName) {
                 cfg.aircraftName = uiName;
@@ -99,6 +101,21 @@ AircraftConfig ConfigRepository::LoadOrCreateAircraft(const std::string& relativ
     stub.aircraftName = uiName.empty()
         ? std::filesystem::path(relativePath).stem().string()
         : uiName;
+
+    // Avoid creating a duplicate hashed stub if the primary candidate file already
+    // exists on disk with a JSON syntax error that the user may want to repair.
+    const std::string base = stub.aircraftName.empty()
+        ? SanitizeStem(std::filesystem::path(relativePath).stem().string())
+        : SanitizeStem(stub.aircraftName);
+    const std::filesystem::path primaryCandidate = m_mappingsDir / (base + ".json");
+    if (std::filesystem::exists(primaryCandidate, ec) && !ReadJsonFile(primaryCandidate, nullptr)) {
+        if (m_logger) {
+            m_logger->LogError("Skipping stub creation because existing mapping file has invalid JSON: " +
+                               primaryCandidate.string());
+        }
+        return stub;
+    }
+
     SaveAircraft(stub);
     return stub;
 }
@@ -118,7 +135,7 @@ bool ConfigRepository::SaveAircraft(const AircraftConfig& config) {
         targetPath = AllocateFilenameForAircraft(config.aircraftRelativePath, config.aircraftName);
     }
 
-    return WriteJsonAtomic(targetPath, config.ToJson());
+    return WriteJsonAtomic(targetPath, config.ToJson(), m_logger);
 }
 
 std::vector<AircraftSummary> ConfigRepository::ListSavedAircraft() const {
@@ -132,7 +149,7 @@ std::vector<AircraftSummary> ConfigRepository::ListSavedAircraft() const {
         if (!entry.is_regular_file() || entry.path().extension() != ".json") {
             continue;
         }
-        const auto jsonOpt = ReadJsonFile(entry.path());
+        const auto jsonOpt = ReadJsonFile(entry.path(), m_logger);
         if (!jsonOpt) {
             continue;
         }
@@ -167,7 +184,7 @@ bool ConfigRepository::CopyMappingsFrom(const std::string& sourceRelativePath,
     if (!srcPath) {
         return false;
     }
-    const auto jsonOpt = ReadJsonFile(*srcPath);
+    const auto jsonOpt = ReadJsonFile(*srcPath, m_logger);
     if (!jsonOpt) {
         return false;
     }
@@ -184,8 +201,12 @@ bool ConfigRepository::CopyMappingsFrom(const std::string& sourceRelativePath,
 }
 
 GlobalSettings ConfigRepository::LoadGlobalSettings() {
-    if (const auto jsonOpt = ReadJsonFile(m_settingsPath)) {
-        return GlobalSettings::FromJson(*jsonOpt);
+    std::error_code ec;
+    if (std::filesystem::exists(m_settingsPath, ec)) {
+        if (const auto jsonOpt = ReadJsonFile(m_settingsPath, m_logger)) {
+            return GlobalSettings::FromJson(*jsonOpt);
+        }
+        return GlobalSettings{};
     }
     GlobalSettings defaults;
     SaveGlobalSettings(defaults);
@@ -195,7 +216,7 @@ GlobalSettings ConfigRepository::LoadGlobalSettings() {
 bool ConfigRepository::SaveGlobalSettings(const GlobalSettings& settings) {
     std::error_code ec;
     std::filesystem::create_directories(m_pluginRoot, ec);
-    return WriteJsonAtomic(m_settingsPath, settings.ToJson());
+    return WriteJsonAtomic(m_settingsPath, settings.ToJson(), m_logger);
 }
 
 std::optional<std::filesystem::path> ConfigRepository::FindFileForAircraft(
@@ -209,7 +230,7 @@ std::optional<std::filesystem::path> ConfigRepository::FindFileForAircraft(
         if (!entry.is_regular_file() || entry.path().extension() != ".json") {
             continue;
         }
-        const auto jsonOpt = ReadJsonFile(entry.path());
+        const auto jsonOpt = ReadJsonFile(entry.path(), m_logger);
         if (!jsonOpt) {
             continue;
         }
@@ -237,11 +258,15 @@ std::filesystem::path ConfigRepository::AllocateFilenameForAircraft(
 }
 
 bool ConfigRepository::WriteJsonAtomic(const std::filesystem::path& targetPath,
-                                       const nlohmann::json& payload) {
+                                       const nlohmann::json& payload,
+                                       xp::IXPlaneApi* logger) {
     const std::filesystem::path tempPath = targetPath.string() + ".tmp";
     {
         std::ofstream out(tempPath, std::ios::binary | std::ios::trunc);
         if (!out.is_open()) {
+            if (logger) {
+                logger->LogError("Failed to open config file for writing: " + tempPath.string());
+            }
             return false;
         }
         out << payload.dump(2) << '\n';
@@ -250,6 +275,9 @@ bool ConfigRepository::WriteJsonAtomic(const std::filesystem::path& targetPath,
             out.close();
             std::error_code ec;
             std::filesystem::remove(tempPath, ec);
+            if (logger) {
+                logger->LogError("Failed while writing config file: " + tempPath.string());
+            }
             return false;
         }
     }
@@ -258,13 +286,17 @@ bool ConfigRepository::WriteJsonAtomic(const std::filesystem::path& targetPath,
     std::filesystem::rename(tempPath, targetPath, ec);
     if (ec) {
         std::filesystem::remove(tempPath, ec);
+        if (logger) {
+            logger->LogError("Failed to rename temporary config file to: " + targetPath.string());
+        }
         return false;
     }
     return true;
 }
 
 std::optional<nlohmann::json> ConfigRepository::ReadJsonFile(
-    const std::filesystem::path& filePath) {
+    const std::filesystem::path& filePath,
+    xp::IXPlaneApi* logger) {
     std::ifstream in(filePath, std::ios::binary);
     if (!in.is_open()) {
         return std::nullopt;
@@ -273,10 +305,21 @@ std::optional<nlohmann::json> ConfigRepository::ReadJsonFile(
         nlohmann::json j;
         in >> j;
         if (!j.is_object()) {
+            if (logger) {
+                logger->LogError("JSON root must be an object in config file: " + filePath.string());
+            }
             return std::nullopt;
         }
         return j;
+    } catch (const std::exception& ex) {
+        if (logger) {
+            logger->LogError("Failed to parse JSON config file " + filePath.string() + ": " + ex.what());
+        }
+        return std::nullopt;
     } catch (...) {
+        if (logger) {
+            logger->LogError("Failed to parse JSON config file: " + filePath.string());
+        }
         return std::nullopt;
     }
 }

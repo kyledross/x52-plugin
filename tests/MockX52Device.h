@@ -28,6 +28,7 @@ public:
     MOCK_METHOD(void, Stop, (), (override));
 
     MOCK_METHOD(bool, IsConnected, (), (const, override));
+    MOCK_METHOD(std::string, ConnectionError, (), (const, override));
     MOCK_METHOD(int, CurrentMode, (), (const, override));
     MOCK_METHOD(bool, IsPinkyShifted, (), (const, override));
     MOCK_METHOD(bool, IsClutchPressed, (), (const, override));

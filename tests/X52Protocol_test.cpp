@@ -145,6 +145,50 @@ TEST(X52ProtocolMfdTest, SanitizesControlCharactersInMfdText) {
     EXPECT_EQ(xfers[1].value, static_cast<uint16_t>((' ' << 8) | 'A'));
 }
 
+TEST(X52ProtocolMfdTest, TransliteratesUtf8AccentsAndPunctuationWithin16Chars) {
+    EXPECT_EQ(SanitizeMfdText("A\xC3\xA9rospatiale \xE2\x80\x94 Concorde"),
+              "Aerospatiale - C");
+    EXPECT_EQ(SanitizeMfdText("C172 \xE2\x80\x9C" "Skyhawk\xE2\x80\x9D"),
+              "C172 \"Skyhawk\"");
+}
+
+TEST(X52ProtocolEdgeTrackerTest, SuppressesInitialModeBitWhilePreservingFirstButtonPress) {
+    X52ReportEdgeTracker tracker;
+    X52InputState state{};
+    std::vector<X52ButtonEvent> events;
+
+    // First report arrives with Mode 2 active AND Button A pressed from idle:
+    // Mode 2 should not emit a synthetic press, while Button A MUST emit a press.
+    auto report1 = MakeEmptyReport();
+    SetButtonBit(report1, static_cast<int>(X52Button::Mode2));
+    SetButtonBit(report1, static_cast<int>(X52Button::A));
+    ASSERT_TRUE(tracker.ProcessReport(report1, state, events));
+    EXPECT_EQ(state.mode, 2);
+    ASSERT_EQ(events.size(), 1u);
+    EXPECT_EQ(events[0].button, static_cast<int>(X52Button::A));
+    EXPECT_TRUE(events[0].pressed);
+    EXPECT_EQ(events[0].mode, 2);
+    EXPECT_FALSE(events[0].shifted);
+
+    // Releasing Button A emits the matching release event.
+    events.clear();
+    auto report2 = MakeEmptyReport();
+    SetButtonBit(report2, static_cast<int>(X52Button::Mode2));
+    ASSERT_TRUE(tracker.ProcessReport(report2, state, events));
+    ASSERT_EQ(events.size(), 1u);
+    EXPECT_EQ(events[0].button, static_cast<int>(X52Button::A));
+    EXPECT_FALSE(events[0].pressed);
+
+    // Resetting and receiving an idle Mode 3 report emits zero events.
+    tracker.Reset();
+    events.clear();
+    auto report3 = MakeEmptyReport();
+    SetButtonBit(report3, static_cast<int>(X52Button::Mode3));
+    ASSERT_TRUE(tracker.ProcessReport(report3, state, events));
+    EXPECT_EQ(state.mode, 3);
+    EXPECT_TRUE(events.empty());
+}
+
 TEST(X52ProtocolControlTest, BrightnessShiftAndBlinkTransfers) {
     const auto mfdBright = BuildBrightnessTransfer(true, 200);
     EXPECT_EQ(mfdBright.index, kCmdMfdBrightness);

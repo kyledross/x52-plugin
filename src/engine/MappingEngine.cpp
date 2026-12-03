@@ -68,7 +68,59 @@ MappingEngine::MappingEngine(xp::IXPlaneApi& xplane)
 
 void MappingEngine::SetAircraftConfig(aircraft::AircraftConfig config) {
     ReleaseAllHeldCommands();
+    m_commandCache.clear();
+    m_dataRefCache.clear();
     m_config = std::move(config);
+}
+
+void MappingEngine::NotifyDataRefsAdded() {
+    for (auto it = m_commandCache.begin(); it != m_commandCache.end();) {
+        if (it->second == nullptr) {
+            it = m_commandCache.erase(it);
+        } else {
+            ++it;
+        }
+    }
+    for (auto it = m_dataRefCache.begin(); it != m_dataRefCache.end();) {
+        if (it->second.handle == nullptr) {
+            it = m_dataRefCache.erase(it);
+        } else {
+            ++it;
+        }
+    }
+}
+
+void* MappingEngine::ResolveCommand(const std::string& path) {
+    const auto it = m_commandCache.find(path);
+    if (it != m_commandCache.end() && it->second != nullptr) {
+        return it->second;
+    }
+    void* handle = m_xplane.FindCommand(path);
+    if (handle != nullptr) {
+        m_commandCache[path] = handle;
+    }
+    return handle;
+}
+
+const MappingEngine::CachedDataRef& MappingEngine::ResolveDataRef(const std::string& baseName) {
+    auto it = m_dataRefCache.find(baseName);
+    if (it != m_dataRefCache.end() && it->second.handle != nullptr) {
+        return it->second;
+    }
+
+    CachedDataRef entry{};
+    entry.handle = m_xplane.FindDataRef(baseName);
+    if (entry.handle != nullptr) {
+        entry.writable = m_xplane.CanWriteDataRef(entry.handle);
+        entry.types = m_xplane.GetDataRefTypes(entry.handle);
+    }
+
+    if (it != m_dataRefCache.end()) {
+        it->second = entry;
+        return it->second;
+    }
+    auto [insertedIt, _] = m_dataRefCache.emplace(baseName, entry);
+    return insertedIt->second;
 }
 
 void MappingEngine::SetGlobalSettings(const aircraft::GlobalSettings& settings) {
@@ -160,7 +212,7 @@ bool MappingEngine::ExecuteMapping(const aircraft::ButtonMapping& mapping) {
 
     switch (mapping.type) {
     case aircraft::MappingBehavior::CommandOnce: {
-        void* cmdRef = m_xplane.FindCommand(mapping.target);
+        void* cmdRef = ResolveCommand(mapping.target);
         if (!cmdRef) {
             m_xplane.LogError("Command not found: " + mapping.target);
             return false;
@@ -170,7 +222,7 @@ bool MappingEngine::ExecuteMapping(const aircraft::ButtonMapping& mapping) {
     }
 
     case aircraft::MappingBehavior::CommandHold: {
-        void* cmdRef = m_xplane.FindCommand(mapping.target);
+        void* cmdRef = ResolveCommand(mapping.target);
         if (!cmdRef) {
             m_xplane.LogError("Command not found: " + mapping.target);
             return false;
@@ -204,17 +256,18 @@ bool MappingEngine::ExecuteSetDataRef(const aircraft::ButtonMapping& mapping) {
     }
 
     const ParsedDataRef parsed = ParseDataRef(mapping.target);
-    void* drRef = m_xplane.FindDataRef(parsed.name);
-    if (!drRef) {
+    const CachedDataRef& cached = ResolveDataRef(parsed.name);
+    if (!cached.handle) {
         m_xplane.LogError("DataRef not found: " + parsed.name);
         return false;
     }
-    if (!m_xplane.CanWriteDataRef(drRef)) {
+    if (!cached.writable) {
         m_xplane.LogError("DataRef is read-only: " + parsed.name);
         return false;
     }
 
-    const int types = m_xplane.GetDataRefTypes(drRef);
+    void* drRef = cached.handle;
+    const int types = cached.types;
     const double val = *mapping.value;
 
     if (parsed.index >= 0) {
@@ -254,17 +307,18 @@ bool MappingEngine::ExecuteAdjustDataRef(const aircraft::ButtonMapping& mapping,
     }
 
     const ParsedDataRef parsed = ParseDataRef(mapping.target);
-    void* drRef = m_xplane.FindDataRef(parsed.name);
-    if (!drRef) {
+    const CachedDataRef& cached = ResolveDataRef(parsed.name);
+    if (!cached.handle) {
         m_xplane.LogError("DataRef not found: " + parsed.name);
         return false;
     }
-    if (!m_xplane.CanWriteDataRef(drRef)) {
+    if (!cached.writable) {
         m_xplane.LogError("DataRef is read-only: " + parsed.name);
         return false;
     }
 
-    const int types = m_xplane.GetDataRefTypes(drRef);
+    void* drRef = cached.handle;
+    const int types = cached.types;
     const double delta = *mapping.value;
 
     if (parsed.index >= 0) {

@@ -41,11 +41,11 @@ This document captures the USB/HID communication protocol, hardware capabilities
 Non-root users require read/write permissions on both the USB device node (for `libusb` control transfers) and the `hidraw` node (for `hidapi` input reads). Example `/etc/udev/rules.d/60-saitek-x52pro.rules`:
 
 ```udev
-ACTION!="add", GOTO="x52pro_rules_end"
+ACTION=="remove", GOTO="x52pro_rules_end"
 
-# X52 Pro Flight Control System
-SUBSYSTEM=="usb", ATTRS{idVendor}=="06a3", ATTRS{idProduct}=="0762", MODE="0664", GROUP="input"
-SUBSYSTEM=="hidraw", ATTRS{idVendor}=="06a3", ATTRS{idProduct}=="0762", MODE="0640", GROUP="input"
+# Logitech G / Saitek X52 Pro Flight Control System (06a3:0762)
+SUBSYSTEM=="usb", ATTRS{idVendor}=="06a3", ATTRS{idProduct}=="0762", MODE="0664", GROUP="input", TAG+="uaccess"
+SUBSYSTEM=="hidraw", ATTRS{idVendor}=="06a3", ATTRS{idProduct}=="0762", MODE="0660", GROUP="input", TAG+="uaccess"
 
 LABEL="x52pro_rules_end"
 ```
@@ -176,7 +176,7 @@ The X52 Pro LEDs are **not RGB-addressable**:
 | **Throttle** | On / Off | `0x14` | — |
 
 ### MFD Text & Display Behavior
-- The MFD text area has **3 lines × 16 ASCII characters** (`0x20`–`0x7E` standard printable ASCII; odd-length strings pad the trailing byte with space `0x20`).
+- The MFD text area has **3 lines × 16 ASCII characters** (`0x20`–`0x7E` standard printable ASCII; odd-length strings pad the trailing byte with space `0x20`). Common UTF-8 punctuation and accented Latin characters are transliterated to single 7-bit ASCII characters before truncating to 16 characters.
 - Writing a line requires clearing it first (`0xd9` / `0xda` / `0xdc`) and then sending up to 8 two-character transfers (`0xd1` / `0xd2` / `0xd4`).
 - Chosen 3-line plugin layout (matching the X52 Pro manual):
   - **Line 1:** Mode and modifier state (`MODE 1`, `MODE 1 [SHIFT]`, `MODE 1 [CLUTCH]`)

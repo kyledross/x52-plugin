@@ -78,6 +78,7 @@ std::string BrowserBridge::HandleGetInitialState() const {
     const auto& cfg = m_engine.ActiveAircraftConfig();
     nlohmann::json payload = {
         {"connected", m_device.IsConnected()},
+        {"connectionError", m_device.ConnectionError()},
         {"mode", m_device.CurrentMode()},
         {"shifted", m_device.IsPinkyShifted()},
         {"version", "0.3.0"},
@@ -151,13 +152,25 @@ std::string BrowserBridge::HandleReadDataRefs(std::string_view jsonStr) const {
             }
 
             const engine::ParsedDataRef parsed = engine::ParseDataRef(raw);
-            void* handle = m_xplane.FindDataRef(parsed.name);
+            void* handle = nullptr;
+            int types = 0;
+            const auto cacheIt = m_readDataRefCache.find(parsed.name);
+            if (cacheIt != m_readDataRefCache.end() && cacheIt->second.handle != nullptr) {
+                handle = cacheIt->second.handle;
+                types = cacheIt->second.types;
+            } else {
+                handle = m_xplane.FindDataRef(parsed.name);
+                if (handle != nullptr) {
+                    types = m_xplane.GetDataRefTypes(handle);
+                    m_readDataRefCache[parsed.name] = CachedDataRef{handle, types};
+                }
+            }
+
             if (!handle) {
                 values[raw] = {{"found", false}};
                 continue;
             }
 
-            const int types = m_xplane.GetDataRefTypes(handle);
             const auto readRes = engine::ReadNumericDataRef(m_xplane, handle, types, parsed.index);
             if (!readRes.has_value()) {
                 values[raw] = {{"found", true}, {"unsupported", true}};
@@ -238,10 +251,14 @@ std::string BrowserBridge::HandlePreviewHardware(std::string_view jsonStr) {
     m_presenter.ApplyAircraftLighting(previewCfg);
 
     if (const auto idLed = m_ledController.IdentifiedLed(); idLed.has_value()) {
-        m_ledController.SetIdentifyLed(
-            *idLed,
-            previewCfg.leds[static_cast<std::size_t>(*idLed)],
-            previewCfg.ledBrightness);
+        if (previewCfg.ledBrightness == 0) {
+            m_ledController.ClearIdentifyLed();
+        } else {
+            m_ledController.SetIdentifyLed(
+                *idLed,
+                previewCfg.leds[static_cast<std::size_t>(*idLed)],
+                previewCfg.ledBrightness);
+        }
     }
 
     if (req.contains("globalSettings") && req["globalSettings"].is_object()) {
@@ -340,6 +357,7 @@ std::string BrowserBridge::BuildStatusEventJson() const {
     nlohmann::json payload = {
         {"type", "status"},
         {"connected", m_device.IsConnected()},
+        {"connectionError", m_device.ConnectionError()},
         {"mode", m_device.CurrentMode()},
         {"shifted", m_device.IsPinkyShifted()},
         {"aircraftName", cfg.aircraftName},
@@ -349,12 +367,46 @@ std::string BrowserBridge::BuildStatusEventJson() const {
 }
 
 std::string BrowserBridge::BuildAircraftChangedEventJson() const {
+    m_readDataRefCache.clear();
     nlohmann::json payload = {
         {"type", "aircraftChanged"},
         {"aircraftConfig", m_engine.ActiveAircraftConfig().ToJson()},
         {"savedAircraft", BuildSavedAircraftJson()},
     };
     return payload.dump();
+}
+
+std::string BrowserBridge::BuildWindowVisibilityEventJson(bool visible) const {
+    nlohmann::json payload = {
+        {"type", "windowVisibility"},
+        {"visible", visible},
+    };
+    if (!visible) {
+        payload["aircraftConfig"] = m_engine.ActiveAircraftConfig().ToJson();
+        payload["globalSettings"] = m_globalSettings.ToJson();
+    }
+    return payload.dump();
+}
+
+std::string BrowserBridge::PathToFileUrl(std::string_view path) {
+    constexpr char kHex[] = "0123456789ABCDEF";
+    std::string url = "file://";
+    url.reserve(url.size() + path.size() + 16);
+    for (unsigned char ch : path) {
+        const bool unreserved =
+            (ch >= 'A' && ch <= 'Z') ||
+            (ch >= 'a' && ch <= 'z') ||
+            (ch >= '0' && ch <= '9') ||
+            ch == '-' || ch == '.' || ch == '_' || ch == '~' || ch == '/';
+        if (unreserved) {
+            url.push_back(static_cast<char>(ch));
+        } else {
+            url.push_back('%');
+            url.push_back(kHex[(ch >> 4) & 0x0Fu]);
+            url.push_back(kHex[ch & 0x0Fu]);
+        }
+    }
+    return url;
 }
 
 nlohmann::json BrowserBridge::BuildSavedAircraftJson() const {

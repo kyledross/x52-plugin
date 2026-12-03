@@ -30,18 +30,6 @@ namespace {
 constexpr int kDefaultWidth = 1120;
 constexpr int kDefaultHeight = 760;
 
-std::string PathToFileUrl(const std::string& path) {
-    std::string url = "file://";
-    for (char ch : path) {
-        if (ch == ' ') {
-            url += "%20";
-        } else {
-            url += ch;
-        }
-    }
-    return url;
-}
-
 } // namespace
 
 BrowserWindow::BrowserWindow(std::string uiHtmlPath, BrowserBridge& bridge)
@@ -105,7 +93,7 @@ void BrowserWindow::EnsureCreated() {
     XPLMWindowAddBrowserFunction(m_window, "saveConfig", &BrowserWindow::OnSaveConfig, this);
     XPLMWindowAddBrowserFunction(m_window, "discardConfig", &BrowserWindow::OnDiscardConfig, this);
 
-    const std::string url = PathToFileUrl(m_uiHtmlPath);
+    const std::string url = BrowserBridge::PathToFileUrl(m_uiHtmlPath);
     XPLMWindowSetURL(m_window, url.c_str());
 }
 
@@ -124,6 +112,10 @@ void BrowserWindow::Show() {
     }
     XPLMSetWindowIsVisible(m_window, 1);
     XPLMBringWindowToFront(m_window);
+    m_notifiedVisible = true;
+    if (m_loaded) {
+        InjectJsonCall("x52OnEvent", m_bridge.BuildWindowVisibilityEventJson(true));
+    }
     NotifyStatusChanged();
 }
 
@@ -131,6 +123,7 @@ void BrowserWindow::Hide() {
     if (m_window) {
         XPLMSetWindowIsVisible(m_window, 0);
         m_bridge.RestoreSavedHardware();
+        NotifyWindowHidden();
     }
 }
 
@@ -143,6 +136,7 @@ void BrowserWindow::Destroy() {
         XPLMDestroyWindow(m_window);
         m_window = nullptr;
         m_loaded = false;
+        m_notifiedVisible = false;
     }
 }
 
@@ -178,6 +172,16 @@ void BrowserWindow::NotifyAircraftChanged() {
         return;
     }
     InjectJsonCall("x52OnEvent", m_bridge.BuildAircraftChangedEventJson());
+}
+
+void BrowserWindow::NotifyWindowHidden() {
+    if (!m_notifiedVisible) {
+        return;
+    }
+    m_notifiedVisible = false;
+    if (m_window && m_loaded) {
+        InjectJsonCall("x52OnEvent", m_bridge.BuildWindowVisibilityEventJson(false));
+    }
 }
 
 void BrowserWindow::InjectJsonCall(const char* jsFunctionName, const std::string& jsonPayload) {

@@ -74,8 +74,18 @@ void X52Device::Stop() {
 }
 
 bool X52Device::IsConnected() const {
-    return m_hidConnected.load(std::memory_order_relaxed) ||
+    return m_hidConnected.load(std::memory_order_relaxed) &&
            m_usbConnected.load(std::memory_order_relaxed);
+}
+
+std::string X52Device::ConnectionError() const {
+    std::lock_guard<std::mutex> lock(m_errorMutex);
+    return m_connectionError;
+}
+
+void X52Device::SetConnectionError(std::string error) {
+    std::lock_guard<std::mutex> lock(m_errorMutex);
+    m_connectionError = std::move(error);
 }
 
 int X52Device::CurrentMode() const {
@@ -203,9 +213,7 @@ hid_device* X52Device::OpenHidDevice() {
 
 void X52Device::HidReaderLoop() {
     hid_device* dev = nullptr;
-    bool haveBaseline = false;
-    uint64_t prevButtons = 0;
-    int lastMode = 1;
+    X52ReportEdgeTracker tracker;
     std::array<uint8_t, 64> buf{};
 
     while (m_running.load(std::memory_order_relaxed)) {
@@ -213,12 +221,24 @@ void X52Device::HidReaderLoop() {
             dev = OpenHidDevice();
             if (!dev) {
                 m_hidConnected.store(false, std::memory_order_relaxed);
-                haveBaseline = false;
-                std::this_thread::sleep_for(kReconnectInterval);
+                tracker.Reset();
+                if (m_usbConnected.load(std::memory_order_relaxed) ||
+                    m_usbDevicePresent.load(std::memory_order_relaxed)) {
+                    SetConnectionError(
+                        "HIDraw access failed for X52 Pro (06a3:0762); verify /etc/udev/rules.d/60-saitek-x52pro.rules");
+                }
+                std::unique_lock<std::mutex> lock(m_outputMutex);
+                m_outputCv.wait_for(lock, kReconnectInterval, [this] {
+                    return !m_running.load(std::memory_order_relaxed);
+                });
                 continue;
             }
             m_hidConnected.store(true, std::memory_order_relaxed);
-            haveBaseline = false;
+            tracker.Reset();
+            if (m_usbConnected.load(std::memory_order_relaxed)) {
+                SetConnectionError({});
+            }
+            m_outputCv.notify_all();
         }
 
         const int bytesRead = hid_read_timeout(dev, buf.data(), buf.size(), kHidReadTimeoutMs);
@@ -228,7 +248,7 @@ void X52Device::HidReaderLoop() {
             m_hidConnected.store(false, std::memory_order_relaxed);
             m_pinkyShifted.store(false, std::memory_order_relaxed);
             m_clutchPressed.store(false, std::memory_order_relaxed);
-            haveBaseline = false;
+            tracker.Reset();
             continue;
         }
         if (bytesRead == 0) {
@@ -236,38 +256,21 @@ void X52Device::HidReaderLoop() {
         }
 
         X52InputState state{};
-        if (!ParseX52ProHidReport(std::span<const uint8_t>(buf.data(), static_cast<std::size_t>(bytesRead)),
-                                  state, lastMode)) {
+        std::vector<X52ButtonEvent> batchEvents;
+        if (!tracker.ProcessReport(
+                std::span<const uint8_t>(buf.data(), static_cast<std::size_t>(bytesRead)),
+                state,
+                batchEvents)) {
             continue;
         }
 
-        lastMode = state.mode;
         m_currentMode.store(state.mode, std::memory_order_relaxed);
         m_pinkyShifted.store(state.pinkyPressed, std::memory_order_relaxed);
         m_clutchPressed.store(state.clutchPressed, std::memory_order_relaxed);
 
-        if (!haveBaseline) {
-            prevButtons = state.buttonMask;
-            haveBaseline = true;
-            continue;
-        }
-
-        const uint64_t changed = prevButtons ^ state.buttonMask;
-        if (changed != 0) {
+        if (!batchEvents.empty()) {
             std::lock_guard<std::mutex> lock(m_eventMutex);
-            for (int b = 0; b < kButtonCount; ++b) {
-                const uint64_t bit = uint64_t{1} << b;
-                if ((changed & bit) != 0) {
-                    const bool pressed = (state.buttonMask & bit) != 0;
-                    m_eventQueue.push_back(X52ButtonEvent{
-                        .button = b,
-                        .pressed = pressed,
-                        .mode = state.mode,
-                        .shifted = state.pinkyPressed,
-                    });
-                }
-            }
-            prevButtons = state.buttonMask;
+            m_eventQueue.insert(m_eventQueue.end(), batchEvents.begin(), batchEvents.end());
         }
     }
 
@@ -277,12 +280,51 @@ void X52Device::HidReaderLoop() {
     m_hidConnected.store(false, std::memory_order_relaxed);
 }
 
-libusb_device_handle* X52Device::OpenUsbDevice(libusb_context* ctx) {
+libusb_device_handle* X52Device::OpenUsbDevice(libusb_context* ctx, bool& outDevicePresent) {
+    outDevicePresent = false;
     if (!ctx) {
         return nullptr;
     }
-    // Endpoint 0 vendor requests work without detaching kernel usbhid or claiming interfaces.
-    return libusb_open_device_with_vid_pid(ctx, kVendorId, kProductIdX52Pro);
+
+    libusb_device** list = nullptr;
+    const ssize_t count = libusb_get_device_list(ctx, &list);
+    if (count < 0 || !list) {
+        return nullptr;
+    }
+
+    libusb_device_handle* handle = nullptr;
+    int lastOpenErr = LIBUSB_SUCCESS;
+    for (ssize_t i = 0; i < count; ++i) {
+        libusb_device_descriptor desc{};
+        if (libusb_get_device_descriptor(list[i], &desc) != LIBUSB_SUCCESS) {
+            continue;
+        }
+        if (desc.idVendor != kVendorId || desc.idProduct != kProductIdX52Pro) {
+            continue;
+        }
+        outDevicePresent = true;
+        // Endpoint 0 vendor requests work without detaching kernel usbhid or claiming interfaces.
+        lastOpenErr = libusb_open(list[i], &handle);
+        if (lastOpenErr == LIBUSB_SUCCESS && handle) {
+            break;
+        }
+        handle = nullptr;
+    }
+
+    libusb_free_device_list(list, 1);
+
+    if (outDevicePresent && !handle) {
+        if (lastOpenErr == LIBUSB_ERROR_ACCESS) {
+            SetConnectionError(
+                "USB permission denied for X52 Pro (06a3:0762); verify /etc/udev/rules.d/60-saitek-x52pro.rules");
+        } else {
+            SetConnectionError(
+                std::string("Failed to open X52 Pro USB control interface: ") +
+                libusb_strerror(static_cast<libusb_error>(lastOpenErr)));
+        }
+    }
+
+    return handle;
 }
 
 bool X52Device::SendControlTransfer(libusb_device_handle* handle,
@@ -315,6 +357,9 @@ bool X52Device::SendControlTransfer(libusb_device_handle* handle,
         std::this_thread::sleep_for(kTransferPacing);
     }
 
+    // Persistent transfer failure after retries (such as LIBUSB_ERROR_IO or
+    // LIBUSB_ERROR_PIPE during unplug) indicates a wedged or disconnected handle.
+    outDeviceLost = true;
     return false;
 }
 
@@ -404,16 +449,26 @@ void X52Device::UsbWriterLoop() {
 
     while (m_running.load(std::memory_order_relaxed)) {
         if (!handle) {
-            handle = OpenUsbDevice(ctx);
+            const bool wasHidConnected = m_hidConnected.load(std::memory_order_relaxed);
+            bool devicePresent = false;
+            handle = OpenUsbDevice(ctx, devicePresent);
+            m_usbDevicePresent.store(devicePresent, std::memory_order_relaxed);
             if (!handle) {
                 m_usbConnected.store(false, std::memory_order_relaxed);
+                if (!devicePresent && !m_hidConnected.load(std::memory_order_relaxed)) {
+                    SetConnectionError({});
+                }
                 std::unique_lock<std::mutex> lock(m_outputMutex);
-                m_outputCv.wait_for(lock, kReconnectInterval, [this] {
-                    return !m_running.load(std::memory_order_relaxed);
+                m_outputCv.wait_for(lock, kReconnectInterval, [this, wasHidConnected] {
+                    return !m_running.load(std::memory_order_relaxed) ||
+                           (!wasHidConnected && m_hidConnected.load(std::memory_order_relaxed));
                 });
                 continue;
             }
             m_usbConnected.store(true, std::memory_order_relaxed);
+            if (m_hidConnected.load(std::memory_order_relaxed)) {
+                SetConnectionError({});
+            }
             {
                 std::lock_guard<std::mutex> lock(m_outputMutex);
                 m_dirtyMask = kDirtyAll;
@@ -454,6 +509,8 @@ void X52Device::UsbWriterLoop() {
         libusb_close(handle);
     }
     m_usbConnected.store(false, std::memory_order_relaxed);
+    m_usbDevicePresent.store(false, std::memory_order_relaxed);
+    SetConnectionError({});
     libusb_exit(ctx);
 }
 

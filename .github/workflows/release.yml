@@ -25,17 +25,23 @@ permissions:
 jobs:
   release-linux:
     name: Build & Draft Linux Release
-    runs-on: ubuntu-24.04
+    runs-on: ubuntu-latest
 
     steps:
       - name: Checkout repository
-        uses: actions/checkout@v4
+        uses: actions/checkout@v6
+
+      - name: Make build script executable
+        run: chmod +x docker-build.sh
 
       - name: Build plugin in Ubuntu 26.04 Docker container
         run: ./docker-build.sh
 
       - name: Create release archive
-        run: tar -czvf x52_plugin_Linux_Install.tar.gz -C docker-output .
+        run: |
+          mkdir -p release-staging/x52-plugin
+          cp -r docker-output/. release-staging/x52-plugin/
+          tar -czvf x52_plugin_Linux_Install.tar.gz -C release-staging x52-plugin
 
       - name: Create draft GitHub Release
         uses: softprops/action-gh-release@v2

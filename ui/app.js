@@ -88,6 +88,7 @@
     },
   };
   let isDirty = false;
+  let isWindowVisible = true;
   let highlightedIndex = -1;
   let currentMode = 1;
   let activeTab = "buttons";
@@ -142,8 +143,19 @@
       acfBadge.title = status.aircraftRelativePath || "";
     }
     if (connBadge && typeof status.connected === "boolean") {
-      connBadge.textContent = status.connected ? "Controller: Connected" : "Controller: Disconnected";
-      connBadge.className = "badge " + (status.connected ? "connected" : "disconnected");
+      if (status.connected) {
+        connBadge.textContent = "Controller: Connected";
+        connBadge.className = "badge connected";
+        connBadge.title = "";
+      } else if (typeof status.connectionError === "string" && status.connectionError) {
+        connBadge.textContent = "Controller: Permission Error";
+        connBadge.className = "badge disconnected";
+        connBadge.title = status.connectionError;
+      } else {
+        connBadge.textContent = "Controller: Disconnected";
+        connBadge.className = "badge disconnected";
+        connBadge.title = "";
+      }
     }
     if (modeBadge && typeof status.mode === "number") {
       currentMode = status.mode;
@@ -326,7 +338,7 @@
   }
 
   async function pollLiveDataRefs() {
-    if (activeTab !== "leds" || !hasBridge() || typeof window.xplane.readDataRefs !== "function") {
+    if (!isWindowVisible || activeTab !== "leds" || !hasBridge() || typeof window.xplane.readDataRefs !== "function") {
       return;
     }
     if (livePollInFlight) {
@@ -367,7 +379,7 @@
   }
 
   function updateLivePollSchedule() {
-    if (activeTab === "leds" && hasBridge() && typeof window.xplane.readDataRefs === "function") {
+    if (isWindowVisible && activeTab === "leds" && hasBridge() && typeof window.xplane.readDataRefs === "function") {
       pollLiveDataRefs();
       if (!livePollTimer) {
         livePollTimer = setInterval(pollLiveDataRefs, 500);
@@ -1020,7 +1032,10 @@
       const tr = document.createElement("tr");
       const rowKey = row.button + "|" + row.mode + "|" + (row.shifted ? "1" : "0");
       if (idx === highlightedIndex) tr.classList.add("highlighted");
-      if (dupes.has(rowKey)) tr.classList.add("duplicate-row");
+      if (dupes.has(rowKey)) {
+        tr.classList.add("duplicate-row");
+        tr.title = "Duplicate (Button, Mode, Shifted) mapping — resolve duplicate rows before saving.";
+      }
 
       // Button
       const tdBtn = document.createElement("td");
@@ -1139,10 +1154,6 @@
       inpMin.step = "any";
       inpMin.value = row.min !== null && row.min !== undefined ? String(row.min) : "";
       inpMin.disabled = !isAdjustBehavior(row.type);
-      inpMin.addEventListener("input", () => {
-        row.min = parseOptionalNumber(inpMin.value);
-        markDirty(true);
-      });
       tdMin.appendChild(inpMin);
       tr.appendChild(tdMin);
 
@@ -1152,12 +1163,33 @@
       inpMax.step = "any";
       inpMax.value = row.max !== null && row.max !== undefined ? String(row.max) : "";
       inpMax.disabled = !isAdjustBehavior(row.type);
-      inpMax.addEventListener("input", () => {
-        row.max = parseOptionalNumber(inpMax.value);
-        markDirty(true);
-      });
       tdMax.appendChild(inpMax);
       tr.appendChild(tdMax);
+
+      const syncWrapBoundState = () => {
+        const isWrap = row.type === "adjust_dataref_with_wrap";
+        inpMin.placeholder = isWrap ? "Required" : "";
+        inpMax.placeholder = isWrap ? "Required" : "";
+        const invalidWrap = isWrap && (
+          row.min === null || row.min === undefined ||
+          row.max === null || row.max === undefined ||
+          row.min >= row.max
+        );
+        inpMin.classList.toggle("input-invalid", invalidWrap);
+        inpMax.classList.toggle("input-invalid", invalidWrap);
+      };
+      syncWrapBoundState();
+
+      inpMin.addEventListener("input", () => {
+        row.min = parseOptionalNumber(inpMin.value);
+        syncWrapBoundState();
+        markDirty(true);
+      });
+      inpMax.addEventListener("input", () => {
+        row.max = parseOptionalNumber(inpMax.value);
+        syncWrapBoundState();
+        markDirty(true);
+      });
 
       selType.addEventListener("change", () => {
         row.type = selType.value;
@@ -1176,6 +1208,7 @@
           inpMin.value = "";
           inpMax.value = "";
         }
+        syncWrapBoundState();
         markDirty(true);
       });
 
@@ -1187,7 +1220,11 @@
       btnDel.textContent = "X";
       btnDel.addEventListener("click", () => {
         draftConfig.mappings.splice(idx, 1);
-        if (highlightedIndex === idx) highlightedIndex = -1;
+        if (highlightedIndex === idx) {
+          highlightedIndex = -1;
+        } else if (highlightedIndex > idx) {
+          highlightedIndex -= 1;
+        }
         markDirty(true);
         renderMappingsTable();
       });
@@ -1318,6 +1355,36 @@
     }
   }
 
+  function validateDraftForSave() {
+    const mappings = draftConfig.mappings || [];
+    const seen = new Map();
+    for (let i = 0; i < mappings.length; i++) {
+      const m = mappings[i];
+      const key = m.button + "|" + m.mode + "|" + (m.shifted ? "1" : "0");
+      if (seen.has(key)) {
+        return {
+          ok: false,
+          rowIndex: i,
+          message: "Cannot save: duplicate mapping for Button " + m.button +
+            " (Mode " + m.mode + ", Shifted: " + (m.shifted ? "True" : "False") + ").",
+        };
+      }
+      seen.set(key, i);
+
+      if (m.type === "adjust_dataref_with_wrap") {
+        if (m.min === null || m.min === undefined || m.max === null || m.max === undefined || m.min >= m.max) {
+          return {
+            ok: false,
+            rowIndex: i,
+            message: "Cannot save: adjust_dataref_with_wrap on Button " + m.button +
+              " requires both Min and Max with Min < Max.",
+          };
+        }
+      }
+    }
+    return { ok: true };
+  }
+
   window.x52OnEvent = function (evt) {
     if (!evt) return;
     if (evt.type === "status") {
@@ -1334,6 +1401,24 @@
         renderAll(false);
         setStatusText("Switched aircraft to " + (draftConfig.aircraft_name || "None"));
       }
+    } else if (evt.type === "windowVisibility") {
+      isWindowVisible = Boolean(evt.visible);
+      if (!isWindowVisible) {
+        const hadUnsavedChanges = isDirty;
+        hideAutocomplete();
+        activeIdentifyLed = null;
+        document.querySelectorAll(".led-card.identifying").forEach((el) => {
+          el.classList.remove("identifying");
+        });
+        if (evt.aircraftConfig) draftConfig = evt.aircraftConfig;
+        if (evt.globalSettings) draftGlobal = evt.globalSettings;
+        highlightedIndex = -1;
+        renderAll(false);
+        if (hadUnsavedChanges) {
+          setStatusText("Unsaved changes were discarded when the window closed.");
+        }
+      }
+      updateLivePollSchedule();
     }
   };
 
@@ -1404,6 +1489,7 @@
       const val = Number(ledSlider.value);
       document.getElementById("led-brightness-val").textContent = String(val);
       ensureLedsObject().brightness = val;
+      setActiveIdentifyLed(null);
       markDirty(true);
       scheduleHardwarePreview();
     });
@@ -1433,6 +1519,15 @@
     });
 
     document.getElementById("btn-save").addEventListener("click", async () => {
+      const validation = validateDraftForSave();
+      if (!validation.ok) {
+        activateTab("buttons");
+        document.getElementById("filter-mode").value = "all";
+        highlightedIndex = validation.rowIndex;
+        renderMappingsTable();
+        setStatusText(validation.message);
+        return;
+      }
       if (!hasBridge()) {
         markDirty(false);
         setStatusText("Saved (preview mode)");

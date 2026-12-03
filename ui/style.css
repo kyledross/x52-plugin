@@ -285,6 +285,10 @@ select:focus {
   border-color: var(--accent);
 }
 
+input.input-invalid {
+  border-color: var(--warn);
+}
+
 .grid-two {
   display: grid;
   grid-template-columns: repeat(auto-fit, minmax(340px, 1fr));

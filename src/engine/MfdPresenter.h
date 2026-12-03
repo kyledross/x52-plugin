@@ -55,6 +55,7 @@ private:
 
     IX52Device& m_device;
     void* m_zuluSecRef = nullptr;
+    void* m_localSecRef = nullptr;
     void* m_dateDaysRef = nullptr;
     bool m_hasLastClock = false;
     X52ClockConfig m_lastClock{};

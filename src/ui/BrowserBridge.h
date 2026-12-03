@@ -27,6 +27,7 @@
 
 #include <string>
 #include <string_view>
+#include <unordered_map>
 
 namespace x52::ui {
 
@@ -59,8 +60,16 @@ public:
 
     std::string BuildStatusEventJson() const;
     std::string BuildAircraftChangedEventJson() const;
+    std::string BuildWindowVisibilityEventJson(bool visible) const;
+
+    static std::string PathToFileUrl(std::string_view path);
 
 private:
+    struct CachedDataRef {
+        void* handle = nullptr;
+        int types = 0;
+    };
+
     nlohmann::json BuildSavedAircraftJson() const;
     static nlohmann::json BuildButtonMetadataJson();
     static nlohmann::json BuildLedMetadataJson();
@@ -73,6 +82,7 @@ private:
     catalog::SimulatorCatalog& m_catalog;
     xp::IXPlaneApi& m_xplane;
     aircraft::GlobalSettings& m_globalSettings;
+    mutable std::unordered_map<std::string, CachedDataRef> m_readDataRefCache;
 };
 
 } // namespace x52::ui

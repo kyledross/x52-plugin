@@ -22,6 +22,7 @@
 #include <condition_variable>
 #include <cstdint>
 #include <mutex>
+#include <string>
 #include <thread>
 #include <vector>
 
@@ -51,6 +52,7 @@ public:
     void Stop() override;
 
     bool IsConnected() const override;
+    std::string ConnectionError() const override;
     int CurrentMode() const override;
     bool IsPinkyShifted() const override;
     bool IsClutchPressed() const override;
@@ -85,7 +87,8 @@ private:
     void UsbWriterLoop();
 
     hid_device* OpenHidDevice();
-    libusb_device_handle* OpenUsbDevice(libusb_context* ctx);
+    libusb_device_handle* OpenUsbDevice(libusb_context* ctx, bool& outDevicePresent);
+    void SetConnectionError(std::string error);
     bool SendControlTransfer(libusb_device_handle* handle,
                              const X52ControlTransfer& xfer,
                              bool& outDeviceLost);
@@ -94,9 +97,13 @@ private:
     std::atomic<bool> m_running{false};
     std::atomic<bool> m_hidConnected{false};
     std::atomic<bool> m_usbConnected{false};
+    std::atomic<bool> m_usbDevicePresent{false};
     std::atomic<int> m_currentMode{1};
     std::atomic<bool> m_pinkyShifted{false};
     std::atomic<bool> m_clutchPressed{false};
+
+    mutable std::mutex m_errorMutex;
+    std::string m_connectionError;
 
     mutable std::mutex m_eventMutex;
     std::vector<X52ButtonEvent> m_eventQueue;

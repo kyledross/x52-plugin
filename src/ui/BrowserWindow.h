@@ -45,6 +45,7 @@ public:
     void NotifyButtonEvent(const X52ButtonEvent& event);
     void NotifyStatusChanged();
     void NotifyAircraftChanged();
+    void NotifyWindowHidden();
 
 private:
     void EnsureCreated();
@@ -90,6 +91,7 @@ private:
     BrowserBridge& m_bridge;
     XPLMWindowID m_window = nullptr;
     bool m_loaded = false;
+    bool m_notifiedVisible = false;
 };
 
 } // namespace x52::ui

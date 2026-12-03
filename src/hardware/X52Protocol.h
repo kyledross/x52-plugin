@@ -19,6 +19,7 @@
 #include <cstdint>
 #include <optional>
 #include <span>
+#include <string>
 #include <string_view>
 #include <utility>
 #include <vector>
@@ -159,6 +160,40 @@ struct X52InputState {
 };
 
 /**
+ * @brief Discrete button press or release event emitted from HID report diffs.
+ */
+struct X52ButtonEvent {
+    int button = 0;
+    bool pressed = false;
+    int mode = 1;
+    bool shifted = false;
+};
+
+/**
+ * @brief Stateful tracker converting raw 15-byte HID reports into edge events.
+ *
+ * On the first report after initialization or Reset(), steady-state rotary mode
+ * selector bits (Mode 1/2/3) establish the baseline without emitting synthetic
+ * mode press events, while any non-mode button asserted in that first report
+ * emits a press event so an initial user button press is not lost.
+ */
+class X52ReportEdgeTracker {
+public:
+    void Reset();
+    bool ProcessReport(std::span<const uint8_t> report,
+                       X52InputState& outState,
+                       std::vector<X52ButtonEvent>& outEvents);
+
+    bool HasBaseline() const { return m_hasBaseline; }
+    int LastMode() const { return m_lastMode; }
+
+private:
+    bool m_hasBaseline = false;
+    uint64_t m_prevButtons = 0;
+    int m_lastMode = 1;
+};
+
+/**
  * @brief Returns a human-readable label for a 0-indexed X52 Pro button.
  */
 std::string_view ButtonName(int buttonId);
@@ -214,6 +249,14 @@ std::optional<X52LedId> LedForButton(int buttonId);
  * @brief Builds the EP0 control transfer(s) to set one logical LED's color/state.
  */
 std::vector<X52ControlTransfer> BuildLedTransfers(X52LedId led, X52LedColor color);
+
+/**
+ * @brief Transliterates common UTF-8 punctuation/Latin accents to printable
+ *        7-bit ASCII (collapsing unsupported codepoints to single spaces) and
+ *        truncates to at most maxChars characters.
+ */
+std::string SanitizeMfdText(std::string_view text,
+                            std::size_t maxChars = kMfdLineChars);
 
 /**
  * @brief Builds EP0 control transfers to clear and write one 16-char MFD line.

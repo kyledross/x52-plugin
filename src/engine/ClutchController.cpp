@@ -24,6 +24,8 @@ void ClutchController::Configure(bool enabled, bool latched) {
     if (!m_enabled) {
         m_pressed = false;
         m_engaged = false;
+    } else if (!m_latched) {
+        m_engaged = m_pressed;
     }
 }
 

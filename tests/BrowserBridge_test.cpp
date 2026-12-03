@@ -282,5 +282,60 @@ TEST_F(BrowserBridgeTest, IdentifiesLedThroughPreviewAndClearsOnDiscard) {
     EXPECT_FALSE(ledController.IdentifiedLed().has_value());
 }
 
+TEST_F(BrowserBridgeTest, EncodesFileUrlsCachesReadDataRefsAndHandlesWindowVisibility) {
+    EXPECT_EQ(BrowserBridge::PathToFileUrl("/mnt/X-Plane 12/Resources/plugins/x52-plugin/ui/index.html"),
+              "file:///mnt/X-Plane%2012/Resources/plugins/x52-plugin/ui/index.html");
+    EXPECT_EQ(BrowserBridge::PathToFileUrl("/mnt/Sim #1/100%Test?/index.html"),
+              "file:///mnt/Sim%20%231/100%25Test%3F/index.html");
+
+    NiceMock<x52::testing::MockX52Device> dev;
+    NiceMock<x52::testing::MockXPlaneApi> xp;
+
+    ON_CALL(dev, IsConnected()).WillByDefault(Return(false));
+    ON_CALL(dev, ConnectionError()).WillByDefault(Return("USB permission denied"));
+
+    int intDr = 0;
+    EXPECT_CALL(xp, FindDataRef("sim/test/cached_dr")).WillOnce(Return(&intDr));
+    EXPECT_CALL(xp, GetDataRefTypes(&intDr)).WillOnce(Return(static_cast<int>(xp::DataRefType::Int)));
+    EXPECT_CALL(xp, GetDatai(&intDr)).WillOnce(Return(10)).WillOnce(Return(20));
+
+    aircraft::ConfigRepository repo(m_tempDir);
+    aircraft::GlobalSettings globalSettings = repo.LoadGlobalSettings();
+    auto activeCfg = repo.LoadOrCreateAircraft("Aircraft/Active.acf", "Active Plane");
+
+    engine::MappingEngine engine(xp);
+    engine.SetAircraftConfig(activeCfg);
+    engine::MfdPresenter presenter(dev);
+    engine::LedController ledController(dev, xp);
+    catalog::SimulatorCatalog catalog;
+
+    BrowserBridge bridge(dev, repo, engine, presenter, ledController, catalog, xp, globalSettings);
+
+    // Two polls reuse the cached DataRef handle (FindDataRef called once)
+    const auto r1 = nlohmann::json::parse(
+        bridge.HandleReadDataRefs(R"({"datarefs":["sim/test/cached_dr"]})"));
+    const auto r2 = nlohmann::json::parse(
+        bridge.HandleReadDataRefs(R"({"datarefs":["sim/test/cached_dr"]})"));
+    EXPECT_DOUBLE_EQ(r1["values"]["sim/test/cached_dr"]["value"].get<double>(), 10.0);
+    EXPECT_DOUBLE_EQ(r2["values"]["sim/test/cached_dr"]["value"].get<double>(), 20.0);
+
+    // Previewing LED brightness 0 while an LED is identified clears identify instead of boosting to 100
+    bridge.HandleIdentifyLed(R"({"led":"fire_a","color":"green","ledBrightness":80})");
+    ASSERT_TRUE(ledController.IdentifiedLed().has_value());
+    EXPECT_CALL(dev, SetLedBrightness(0)).Times(1);
+    EXPECT_CALL(dev, SetLedBrightness(100)).Times(0);
+    bridge.HandlePreviewHardware(R"({"ledBrightness":0})");
+    EXPECT_FALSE(ledController.IdentifiedLed().has_value());
+
+    // Status and hidden-window events include error and saved config snapshot
+    const auto statusJson = nlohmann::json::parse(bridge.BuildStatusEventJson());
+    EXPECT_EQ(statusJson["connectionError"], "USB permission denied");
+
+    const auto hiddenJson = nlohmann::json::parse(bridge.BuildWindowVisibilityEventJson(false));
+    EXPECT_FALSE(hiddenJson["visible"].get<bool>());
+    EXPECT_EQ(hiddenJson["aircraftConfig"]["aircraft_name"], "Active Plane");
+    EXPECT_TRUE(hiddenJson.contains("globalSettings"));
+}
+
 } // namespace
 } // namespace x52::ui
