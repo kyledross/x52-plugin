@@ -156,10 +156,17 @@ TEST_F(BrowserBridgeTest, HandlesPreviewSaveDiscardAndCopyFrom) {
             {"clock", {{"source", "system"}, {"date_format", "DDMMYY"}}},
         }},
     };
+    EXPECT_CALL(dev, SetMfdLine(_, _)).Times(AnyNumber());
+    EXPECT_CALL(dev, SetMfdLine(0, "Active Plane")).Times(1);
+    EXPECT_CALL(dev, SetMfdLine(1, "Config Saved")).Times(1);
     const auto saveRes = nlohmann::json::parse(bridge.HandleSaveConfig(saveReq.dump()));
     EXPECT_TRUE(saveRes["ok"].get<bool>());
     EXPECT_TRUE(globalSettings.clutchLatched);
     EXPECT_EQ(globalSettings.dateFormat, X52DateFormat::DDMMYY);
+    ::testing::Mock::VerifyAndClearExpectations(&dev);
+
+    EXPECT_CALL(dev, SetMfdLine(1, "")).Times(1);
+    presenter.Update(4.0f);
 
     const auto reloaded = repo.LoadOrCreateAircraft("Aircraft/Active.acf", "Active Plane");
     ASSERT_EQ(reloaded.mappings.size(), 1u);
@@ -455,6 +462,7 @@ TEST_F(BrowserBridgeTest, PreviewsSavesAndDiscardsMouseSettings) {
                 "enabled": true,
                 "speed": 75,
                 "deadzone": 2,
+                "rotation_degrees": 90,
                 "invert_x": false,
                 "invert_y": true,
                 "invert_scroll": true,
@@ -466,6 +474,7 @@ TEST_F(BrowserBridgeTest, PreviewsSavesAndDiscardsMouseSettings) {
     EXPECT_EQ(globalSettings.mouse.speed, 75);
     EXPECT_EQ(mouseController.Settings().speed, 75);
     EXPECT_EQ(mouseController.Settings().deadzone, 2);
+    EXPECT_EQ(mouseController.Settings().rotationDegrees, 90);
     EXPECT_TRUE(mouseController.Settings().invertY);
     EXPECT_TRUE(mouseController.Settings().invertScroll);
     EXPECT_TRUE(mouseController.Settings().scrollClickRightClick);

@@ -46,8 +46,13 @@ public:
 
     void UpdateDisplay(bool shifted,
                        bool clutchActive,
-                       std::string_view aircraftName,
-                       std::string_view actionDescription);
+                       std::string_view aircraftName);
+
+    void ShowAction(std::string_view description,
+                    std::optional<int> heldButton = std::nullopt);
+    void NotifyButtonReleased(int buttonId);
+    void ReleaseHeldButton();
+    void ClearAction();
 
     void SyncClockAndDate(const aircraft::GlobalSettings& settings,
                           xp::IXPlaneApi& xplane,
@@ -61,12 +66,21 @@ private:
         double cycleElapsedSec = 0.0;
     };
 
+    struct ActiveActionState {
+        std::string text;
+        std::optional<int> heldButton;
+        double elapsedSec = 0.0;
+        bool active = false;
+    };
+
     static std::string SanitizeFullLine(std::string_view text);
     static std::string CenterLine(std::string_view text);
     static std::string VisibleWindow(const LineScrollState& line);
 
     IX52Device& m_device;
     std::array<LineScrollState, kMfdLines> m_lines{};
+    bool m_aircraftActive = false;
+    ActiveActionState m_action{};
     void* m_zuluSecRef = nullptr;
     void* m_localSecRef = nullptr;
     void* m_dateDaysRef = nullptr;

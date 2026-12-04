@@ -27,7 +27,8 @@ constexpr double kScrollStartPauseSec = 1.0;
 constexpr double kScrollCharsPerSec = 2.0;
 constexpr double kScrollStepIntervalSec = 1.0 / kScrollCharsPerSec;
 constexpr double kScrollEndPauseSec = 2.0;
-constexpr double kScrollTimeEpsilon = 1e-6;
+constexpr double kTimeEpsilon = 1e-6;
+constexpr double kActionMinDisplaySec = 4.0;
 
 bool ClockEquals(const X52ClockConfig& a, const X52ClockConfig& b) {
     return a.clock1Hour == b.clock1Hour &&
@@ -108,6 +109,8 @@ void MfdPresenter::ApplyAircraftLighting(const aircraft::AircraftConfig& config)
 }
 
 void MfdPresenter::ApplyShutdownState() {
+    m_aircraftActive = false;
+    m_action = ActiveActionState{};
     m_device.SetMfdBrightness(0);
     m_device.SetLedBrightness(0);
     for (std::size_t i = 0; i < kLedCount; ++i) {
@@ -118,6 +121,46 @@ void MfdPresenter::ApplyShutdownState() {
     SetLine(0, CenterLine("X52 Professional"));
     SetLine(1, CenterLine("Space/Flight"));
     SetLine(2, CenterLine("H.O.T.A.S."));
+}
+
+void MfdPresenter::ShowAction(std::string_view description,
+                              std::optional<int> heldButton) {
+    if (description.empty()) {
+        ClearAction();
+        return;
+    }
+    m_action = ActiveActionState{std::string(description), heldButton, 0.0, true};
+    if (m_aircraftActive) {
+        SetLine(1, m_action.text);
+    }
+}
+
+void MfdPresenter::NotifyButtonReleased(int buttonId) {
+    if (!m_action.active || !m_action.heldButton.has_value() || *m_action.heldButton != buttonId) {
+        return;
+    }
+    m_action.heldButton.reset();
+    if (m_action.elapsedSec + kTimeEpsilon >= kActionMinDisplaySec) {
+        ClearAction();
+    }
+}
+
+void MfdPresenter::ReleaseHeldButton() {
+    if (!m_action.active || !m_action.heldButton.has_value()) {
+        return;
+    }
+    m_action.heldButton.reset();
+    if (m_action.elapsedSec + kTimeEpsilon >= kActionMinDisplaySec) {
+        ClearAction();
+    }
+}
+
+void MfdPresenter::ClearAction() {
+    const bool wasActive = m_action.active;
+    m_action = ActiveActionState{};
+    if (wasActive && m_aircraftActive) {
+        SetLine(1, "");
+    }
 }
 
 void MfdPresenter::SetLine(uint8_t lineIndex, std::string_view text) {
@@ -139,6 +182,14 @@ void MfdPresenter::Update(float elapsedSec) {
         return;
     }
 
+    if (m_aircraftActive && m_action.active) {
+        m_action.elapsedSec += static_cast<double>(elapsedSec);
+        if (!m_action.heldButton.has_value() &&
+            m_action.elapsedSec + kTimeEpsilon >= kActionMinDisplaySec) {
+            ClearAction();
+        }
+    }
+
     for (uint8_t i = 0; i < kMfdLines; ++i) {
         LineScrollState& line = m_lines[i];
         if (line.fullText.size() <= kMfdLineChars) {
@@ -153,14 +204,14 @@ void MfdPresenter::Update(float elapsedSec) {
         if (line.cycleElapsedSec >= cycleSec) {
             line.cycleElapsedSec = std::fmod(line.cycleElapsedSec, cycleSec);
         }
-        if (line.cycleElapsedSec + kScrollTimeEpsilon >= cycleSec) {
+        if (line.cycleElapsedSec + kTimeEpsilon >= cycleSec) {
             line.cycleElapsedSec = 0.0;
         }
 
         std::size_t nextOffset = 0;
-        if (line.cycleElapsedSec + kScrollTimeEpsilon >= kScrollStartPauseSec) {
+        if (line.cycleElapsedSec + kTimeEpsilon >= kScrollStartPauseSec) {
             const double afterStart =
-                line.cycleElapsedSec + kScrollTimeEpsilon - kScrollStartPauseSec;
+                line.cycleElapsedSec + kTimeEpsilon - kScrollStartPauseSec;
             const auto steps = static_cast<std::size_t>(
                 std::floor(afterStart / kScrollStepIntervalSec));
             nextOffset = std::min(maxOffset, std::size_t{1} + steps);
@@ -175,15 +226,17 @@ void MfdPresenter::Update(float elapsedSec) {
 
 void MfdPresenter::UpdateDisplay(bool shifted,
                                  bool clutchActive,
-                                 std::string_view aircraftName,
-                                 std::string_view actionDescription) {
+                                 std::string_view aircraftName) {
     if (aircraftName.empty()) {
+        m_aircraftActive = false;
+        m_action = ActiveActionState{};
         SetLine(0, "X52 Pro Config");
         SetLine(1, "Copyright 2026");
         SetLine(2, "Kyle D. Ross");
     } else {
-        SetLine(0, actionDescription.empty() ? "Ready" : actionDescription);
-        SetLine(1, aircraftName);
+        m_aircraftActive = true;
+        SetLine(0, aircraftName);
+        SetLine(1, m_action.active ? m_action.text : "");
         SetLine(2, clutchActive ? "[Clutch]" : "");
     }
     m_device.SetShiftIndicator(shifted);

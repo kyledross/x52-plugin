@@ -93,6 +93,7 @@ void MouseController::SetSettings(const aircraft::MouseSettings& settings) {
         m_settings.deadzone = std::clamp(settings.deadzone,
                                          aircraft::kMouseDeadzoneMin,
                                          aircraft::kMouseDeadzoneMax);
+        m_settings.rotationDegrees = aircraft::SanitizeMouseRotationDegrees(settings.rotationDegrees);
         m_settings.invertX = settings.invertX;
         m_settings.invertY = settings.invertY;
         m_settings.invertScroll = settings.invertScroll;
@@ -169,6 +170,27 @@ double MouseController::ComputeAxisNormalized(uint8_t rawValue, int deadzone, bo
     return signedVal;
 }
 
+void MouseController::ApplyAxisRotation(double& x, double& y, int rotationDegrees) {
+    const double origX = x;
+    const double origY = y;
+    switch (aircraft::SanitizeMouseRotationDegrees(rotationDegrees)) {
+    case 90:
+        x = -origY;
+        y = origX;
+        break;
+    case 180:
+        x = -origX;
+        y = -origY;
+        break;
+    case 270:
+        x = origY;
+        y = -origX;
+        break;
+    default:
+        break;
+    }
+}
+
 double MouseController::SpeedToPixelsPerSecond(int speed) {
     const int clamped = std::clamp(speed, aircraft::kMouseSpeedMin, aircraft::kMouseSpeedMax);
     const double t = static_cast<double>(clamped - aircraft::kMouseSpeedMin) /
@@ -243,8 +265,15 @@ void MouseController::Step(double dtSeconds) {
         return;
     }
 
-    const double normX = ComputeAxisNormalized(m_device.MouseStickX(), m_settings.deadzone, m_settings.invertX);
-    const double normY = ComputeAxisNormalized(m_device.MouseStickY(), m_settings.deadzone, m_settings.invertY);
+    double normX = ComputeAxisNormalized(m_device.MouseStickX(), m_settings.deadzone, false);
+    double normY = ComputeAxisNormalized(m_device.MouseStickY(), m_settings.deadzone, false);
+    ApplyAxisRotation(normX, normY, m_settings.rotationDegrees);
+    if (m_settings.invertX) {
+        normX = -normX;
+    }
+    if (m_settings.invertY) {
+        normY = -normY;
+    }
 
     if (normX == 0.0) {
         m_accumX = 0.0;

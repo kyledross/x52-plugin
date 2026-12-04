@@ -378,6 +378,17 @@ bool ParseDateFormatName(std::string_view name, X52DateFormat& outFmt) {
     return false;
 }
 
+int SanitizeMouseRotationDegrees(int degrees) {
+    switch (degrees) {
+    case 90:
+    case 180:
+    case 270:
+        return degrees;
+    default:
+        return 0;
+    }
+}
+
 nlohmann::json GlobalSettings::ToJson() const {
     return nlohmann::json{
         {"schema_version", schemaVersion},
@@ -400,6 +411,7 @@ nlohmann::json GlobalSettings::ToJson() const {
             {"enabled", mouse.enabled},
             {"speed", std::clamp(mouse.speed, kMouseSpeedMin, kMouseSpeedMax)},
             {"deadzone", std::clamp(mouse.deadzone, kMouseDeadzoneMin, kMouseDeadzoneMax)},
+            {"rotation_degrees", SanitizeMouseRotationDegrees(mouse.rotationDegrees)},
             {"invert_x", mouse.invertX},
             {"invert_y", mouse.invertY},
             {"invert_scroll", mouse.invertScroll},
@@ -449,6 +461,7 @@ GlobalSettings GlobalSettings::FromJson(const nlohmann::json& j) {
         s.mouse.deadzone = std::clamp(m.value("deadzone", kMouseDeadzoneDefault),
                                       kMouseDeadzoneMin,
                                       kMouseDeadzoneMax);
+        s.mouse.rotationDegrees = SanitizeMouseRotationDegrees(m.value("rotation_degrees", 0));
         s.mouse.invertX = m.value("invert_x", false);
         s.mouse.invertY = m.value("invert_y", false);
         s.mouse.invertScroll = m.value("invert_scroll", false);

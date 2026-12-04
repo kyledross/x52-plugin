@@ -304,6 +304,7 @@ TEST_F(ConfigRepositoryTest, PersistsMouseSettingsAndPreservesDefaultsWhenMissin
     EXPECT_TRUE(legacy.mouse.enabled);
     EXPECT_EQ(legacy.mouse.speed, kMouseSpeedDefault);
     EXPECT_EQ(legacy.mouse.deadzone, kMouseDeadzoneDefault);
+    EXPECT_EQ(legacy.mouse.rotationDegrees, 0);
     EXPECT_FALSE(legacy.mouse.invertX);
     EXPECT_FALSE(legacy.mouse.invertY);
     EXPECT_FALSE(legacy.mouse.invertScroll);
@@ -314,6 +315,7 @@ TEST_F(ConfigRepositoryTest, PersistsMouseSettingsAndPreservesDefaultsWhenMissin
     settings.mouse.enabled = false;
     settings.mouse.speed = 82;
     settings.mouse.deadzone = 2;
+    settings.mouse.rotationDegrees = 270;
     settings.mouse.invertX = true;
     settings.mouse.invertY = true;
     settings.mouse.invertScroll = true;
@@ -324,6 +326,7 @@ TEST_F(ConfigRepositoryTest, PersistsMouseSettingsAndPreservesDefaultsWhenMissin
     EXPECT_FALSE(reloaded.mouse.enabled);
     EXPECT_EQ(reloaded.mouse.speed, 82);
     EXPECT_EQ(reloaded.mouse.deadzone, 2);
+    EXPECT_EQ(reloaded.mouse.rotationDegrees, 270);
     EXPECT_TRUE(reloaded.mouse.invertX);
     EXPECT_TRUE(reloaded.mouse.invertY);
     EXPECT_TRUE(reloaded.mouse.invertScroll);

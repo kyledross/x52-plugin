@@ -56,7 +56,6 @@ std::unique_ptr<x52::ui::BrowserBridge> gBridge;
 std::unique_ptr<x52::ui::BrowserWindow> gBrowserWindow;
 
 x52::aircraft::GlobalSettings gGlobalSettings;
-std::string gLastActionDesc = "Ready";
 
 XPLMCommandRef gToggleConfigCmd = nullptr;
 XPLMFlightLoopID gFlightLoopId = nullptr;
@@ -98,8 +97,7 @@ void RefreshMfdDisplay() {
     gPresenter->UpdateDisplay(
         gDevice->IsPinkyShifted(),
         gEngine->IsClutchEngaged(),
-        gEngine->ActiveAircraftConfig().aircraftName,
-        gLastActionDesc);
+        gEngine->ActiveAircraftConfig().aircraftName);
 }
 
 void ApplyLoadedAircraft(const x52::aircraft::AircraftIdentity& identity) {
@@ -116,7 +114,7 @@ void ApplyLoadedAircraft(const x52::aircraft::AircraftIdentity& identity) {
             }
         }
         gEngine->SetAircraftConfig(std::move(emptyCfg));
-        gLastActionDesc.clear();
+        gPresenter->ClearAction();
         if (gBrowserWindow) {
             gBrowserWindow->NotifyAircraftChanged();
         }
@@ -135,7 +133,7 @@ void ApplyLoadedAircraft(const x52::aircraft::AircraftIdentity& identity) {
         }
     }
     gEngine->SetAircraftConfig(std::move(cfg));
-    gLastActionDesc = "Ready";
+    gPresenter->ShowAction("Ready");
     if (gBrowserWindow) {
         gBrowserWindow->NotifyAircraftChanged();
     }
@@ -212,6 +210,7 @@ float FlightLoopCallback(float inElapsedSinceLastCall,
 
     if (justDisconnected) {
         gEngine->ReleaseAllHeldCommands();
+        gPresenter->ReleaseHeldButton();
     }
 
     bool errorChanged = (deviceError != gPrevDeviceError);
@@ -278,8 +277,9 @@ float FlightLoopCallback(float inElapsedSinceLastCall,
             needMfdRefresh = true;
         }
         if (ev.pressed && !action.mfdDescription.empty()) {
-            gLastActionDesc = action.mfdDescription;
-            needMfdRefresh = true;
+            gPresenter->ShowAction(action.mfdDescription, ev.button);
+        } else if (!ev.pressed) {
+            gPresenter->NotifyButtonReleased(ev.button);
         }
     }
 
@@ -470,6 +470,9 @@ PLUGIN_API void XPluginReceiveMessage(XPLMPluginID /*inFromWho*/,
     } else if (inMessage == XPLM_MSG_PLANE_UNLOADED && inParam == nullptr) {
         if (gEngine) {
             gEngine->ReleaseAllHeldCommands();
+        }
+        if (gPresenter) {
+            gPresenter->ReleaseHeldButton();
         }
     } else if (inMessage == XPLM_MSG_DATAREFS_ADDED) {
         if (gCatalog && gXPlane) {

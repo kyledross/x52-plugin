@@ -56,6 +56,40 @@ TEST(MouseControllerMathTest, DeadzoneAndCurveBehaveAsExpected) {
     EXPECT_LT(MouseController::SpeedToPixelsPerSecond(50), MouseController::SpeedToPixelsPerSecond(100));
     EXPECT_DOUBLE_EQ(MouseController::SpeedToPixelsPerSecond(-5), MouseController::SpeedToPixelsPerSecond(1));
     EXPECT_DOUBLE_EQ(MouseController::SpeedToPixelsPerSecond(200), MouseController::SpeedToPixelsPerSecond(100));
+
+    // Axis rotation (screen coordinates: +X right, +Y down, clockwise rotation):
+    // Push stick Up = (0, -1)
+    {
+        double x = 0.0, y = -1.0;
+        MouseController::ApplyAxisRotation(x, y, 0);
+        EXPECT_DOUBLE_EQ(x, 0.0);
+        EXPECT_DOUBLE_EQ(y, -1.0);
+    }
+    {
+        double x = 0.0, y = -1.0;
+        MouseController::ApplyAxisRotation(x, y, 90);
+        EXPECT_DOUBLE_EQ(x, 1.0);  // Right
+        EXPECT_DOUBLE_EQ(y, 0.0);
+    }
+    {
+        double x = 0.0, y = -1.0;
+        MouseController::ApplyAxisRotation(x, y, 180);
+        EXPECT_DOUBLE_EQ(x, 0.0);
+        EXPECT_DOUBLE_EQ(y, 1.0);  // Down
+    }
+    {
+        double x = 0.0, y = -1.0;
+        MouseController::ApplyAxisRotation(x, y, 270);
+        EXPECT_DOUBLE_EQ(x, -1.0); // Left
+        EXPECT_DOUBLE_EQ(y, 0.0);
+    }
+    // Invalid angle falls back to 0 degrees
+    {
+        double x = 1.0, y = 0.0;
+        MouseController::ApplyAxisRotation(x, y, 45);
+        EXPECT_DOUBLE_EQ(x, 1.0);
+        EXPECT_DOUBLE_EQ(y, 0.0);
+    }
 }
 
 TEST(MouseControllerTest, EmitsRelativeMotionAndRespectsInversionAndSubpixelAccumulation) {

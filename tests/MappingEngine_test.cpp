@@ -401,21 +401,27 @@ TEST(MfdPresenterTest, FormatsDisplayAndDeduplicatesClockSync) {
     NiceMock<x52::testing::MockXPlaneApi> xp;
     MfdPresenter presenter(dev);
 
-    EXPECT_CALL(dev, SetMfdLine(0, "Landing Gear Up")).Times(1);
-    EXPECT_CALL(dev, SetMfdLine(1, "Cessna Skyhawk (")).Times(1);
+    EXPECT_CALL(dev, SetMfdLine(0, "Cessna Skyhawk (")).Times(1);
+    EXPECT_CALL(dev, SetMfdLine(1, "")).Times(1);
     EXPECT_CALL(dev, SetMfdLine(2, "")).Times(1);
     EXPECT_CALL(dev, SetShiftIndicator(true)).Times(1);
     EXPECT_CALL(dev, SetBlinkIndicator(false)).Times(1);
 
-    presenter.UpdateDisplay(true, false, "Cessna Skyhawk (G1000)", "Landing Gear Up");
+    presenter.UpdateDisplay(true, false, "Cessna Skyhawk (G1000)");
+    ::testing::Mock::VerifyAndClearExpectations(&dev);
 
-    EXPECT_CALL(dev, SetMfdLine(0, "Landing Gear Up")).Times(1);
-    EXPECT_CALL(dev, SetMfdLine(1, "Cessna Skyhawk (")).Times(1);
+    EXPECT_CALL(dev, SetMfdLine(1, "Landing Gear Up")).Times(1);
+    presenter.ShowAction("Landing Gear Up", 2);
+    ::testing::Mock::VerifyAndClearExpectations(&dev);
+
+    EXPECT_CALL(dev, SetMfdLine(0, "Cessna Skyhawk (")).Times(1);
+    EXPECT_CALL(dev, SetMfdLine(1, "Landing Gear Up")).Times(1);
     EXPECT_CALL(dev, SetMfdLine(2, "[Clutch]")).Times(1);
     EXPECT_CALL(dev, SetShiftIndicator(false)).Times(1);
     EXPECT_CALL(dev, SetBlinkIndicator(true)).Times(1);
 
-    presenter.UpdateDisplay(false, true, "Cessna Skyhawk (G1000)", "Landing Gear Up");
+    presenter.UpdateDisplay(false, true, "Cessna Skyhawk (G1000)");
+    ::testing::Mock::VerifyAndClearExpectations(&dev);
 
     EXPECT_CALL(dev, SetMfdLine(0, "X52 Pro Config")).Times(1);
     EXPECT_CALL(dev, SetMfdLine(1, "Copyright 2026")).Times(1);
@@ -423,7 +429,7 @@ TEST(MfdPresenterTest, FormatsDisplayAndDeduplicatesClockSync) {
     EXPECT_CALL(dev, SetShiftIndicator(false)).Times(1);
     EXPECT_CALL(dev, SetBlinkIndicator(false)).Times(1);
 
-    presenter.UpdateDisplay(false, false, "", "");
+    presenter.UpdateDisplay(false, false, "");
 
     aircraft::GlobalSettings gs;
     gs.clockSource = aircraft::ClockSource::System;
@@ -615,11 +621,11 @@ TEST(MfdPresenterTest, ScrollsLongLineWithStartPauseRateEndHaltAndRestart) {
     // 22 chars: maxOffset = 6; cycle = 1.0s start + 5 * 0.5s steps + 2.0s end = 5.5s
     {
         ::testing::InSequence seq;
-        EXPECT_CALL(dev, SetMfdLine(0, "Ready")).Times(1);
-        EXPECT_CALL(dev, SetMfdLine(1, "Cessna Skyhawk (")).Times(1);
+        EXPECT_CALL(dev, SetMfdLine(0, "Cessna Skyhawk (")).Times(1);
+        EXPECT_CALL(dev, SetMfdLine(1, "")).Times(1);
         EXPECT_CALL(dev, SetMfdLine(2, "")).Times(1);
     }
-    presenter.UpdateDisplay(false, false, "Cessna Skyhawk (G1000)", "Ready");
+    presenter.UpdateDisplay(false, false, "Cessna Skyhawk (G1000)");
     ::testing::Mock::VerifyAndClearExpectations(&dev);
 
     // Still within initial 1.0s pause
@@ -628,7 +634,7 @@ TEST(MfdPresenterTest, ScrollsLongLineWithStartPauseRateEndHaltAndRestart) {
     ::testing::Mock::VerifyAndClearExpectations(&dev);
 
     // At 1.00s: offset 1
-    EXPECT_CALL(dev, SetMfdLine(1, "essna Skyhawk (G")).Times(1);
+    EXPECT_CALL(dev, SetMfdLine(0, "essna Skyhawk (G")).Times(1);
     presenter.Update(0.01f);
     ::testing::Mock::VerifyAndClearExpectations(&dev);
 
@@ -638,23 +644,23 @@ TEST(MfdPresenterTest, ScrollsLongLineWithStartPauseRateEndHaltAndRestart) {
     ::testing::Mock::VerifyAndClearExpectations(&dev);
 
     // Step through offsets 2..6 at 2 chars/sec (0.5s per char)
-    EXPECT_CALL(dev, SetMfdLine(1, "ssna Skyhawk (G1")).Times(1);
+    EXPECT_CALL(dev, SetMfdLine(0, "ssna Skyhawk (G1")).Times(1);
     presenter.Update(0.01f);
     ::testing::Mock::VerifyAndClearExpectations(&dev);
 
-    EXPECT_CALL(dev, SetMfdLine(1, "sna Skyhawk (G10")).Times(1);
+    EXPECT_CALL(dev, SetMfdLine(0, "sna Skyhawk (G10")).Times(1);
     presenter.Update(0.50f);
     ::testing::Mock::VerifyAndClearExpectations(&dev);
 
-    EXPECT_CALL(dev, SetMfdLine(1, "na Skyhawk (G100")).Times(1);
+    EXPECT_CALL(dev, SetMfdLine(0, "na Skyhawk (G100")).Times(1);
     presenter.Update(0.50f);
     ::testing::Mock::VerifyAndClearExpectations(&dev);
 
-    EXPECT_CALL(dev, SetMfdLine(1, "a Skyhawk (G1000")).Times(1);
+    EXPECT_CALL(dev, SetMfdLine(0, "a Skyhawk (G1000")).Times(1);
     presenter.Update(0.50f);
     ::testing::Mock::VerifyAndClearExpectations(&dev);
 
-    EXPECT_CALL(dev, SetMfdLine(1, " Skyhawk (G1000)")).Times(1);
+    EXPECT_CALL(dev, SetMfdLine(0, " Skyhawk (G1000)")).Times(1);
     presenter.Update(0.50f);
     ::testing::Mock::VerifyAndClearExpectations(&dev);
 
@@ -664,7 +670,7 @@ TEST(MfdPresenterTest, ScrollsLongLineWithStartPauseRateEndHaltAndRestart) {
     ::testing::Mock::VerifyAndClearExpectations(&dev);
 
     // At 5.50s: restart at beginning (offset 0)
-    EXPECT_CALL(dev, SetMfdLine(1, "Cessna Skyhawk (")).Times(1);
+    EXPECT_CALL(dev, SetMfdLine(0, "Cessna Skyhawk (")).Times(1);
     presenter.Update(0.01f);
     ::testing::Mock::VerifyAndClearExpectations(&dev);
 
@@ -673,7 +679,7 @@ TEST(MfdPresenterTest, ScrollsLongLineWithStartPauseRateEndHaltAndRestart) {
     presenter.Update(0.99f);
     ::testing::Mock::VerifyAndClearExpectations(&dev);
 
-    EXPECT_CALL(dev, SetMfdLine(1, "essna Skyhawk (G")).Times(1);
+    EXPECT_CALL(dev, SetMfdLine(0, "essna Skyhawk (G")).Times(1);
     presenter.Update(0.01f);
 }
 
@@ -710,57 +716,58 @@ TEST(MfdPresenterTest, ScrollsAllThreeLinesIndependentlyAndPreservesUnchangedLin
     NiceMock<x52::testing::MockX52Device> dev;
     MfdPresenter presenter(dev);
 
-    // Line 0: 18 chars (maxOffset = 2, cycle = 3.5s)
-    // Line 1: 20 chars (maxOffset = 4, cycle = 4.5s)
+    // Line 0: 20 chars (maxOffset = 4, cycle = 4.5s)
+    // Line 1: 18 chars (maxOffset = 2, cycle = 3.5s)
     // Line 2: 17 chars (maxOffset = 1, cycle = 3.0s)
-    EXPECT_CALL(dev, SetMfdLine(0, "0123456789ABCDEF")).Times(1);
-    EXPECT_CALL(dev, SetMfdLine(1, "ABCDEFGHIJKLMNOP")).Times(1);
+    EXPECT_CALL(dev, SetMfdLine(0, "ABCDEFGHIJKLMNOP")).Times(1);
+    EXPECT_CALL(dev, SetMfdLine(1, "0123456789ABCDEF")).Times(1);
     EXPECT_CALL(dev, SetMfdLine(2, "abcdefghijklmnop")).Times(1);
-    presenter.SetLine(0, "0123456789ABCDEFGH");
-    presenter.SetLine(1, "ABCDEFGHIJKLMNOPQRST");
+    presenter.SetLine(0, "ABCDEFGHIJKLMNOPQRST");
+    presenter.SetLine(1, "0123456789ABCDEFGH");
     presenter.SetLine(2, "abcdefghijklmnopq");
     ::testing::Mock::VerifyAndClearExpectations(&dev);
 
     // t = 1.0s: all 3 lines advance to offset 1
-    EXPECT_CALL(dev, SetMfdLine(0, "123456789ABCDEFG")).Times(1);
-    EXPECT_CALL(dev, SetMfdLine(1, "BCDEFGHIJKLMNOPQ")).Times(1);
+    EXPECT_CALL(dev, SetMfdLine(0, "BCDEFGHIJKLMNOPQ")).Times(1);
+    EXPECT_CALL(dev, SetMfdLine(1, "123456789ABCDEFG")).Times(1);
     EXPECT_CALL(dev, SetMfdLine(2, "bcdefghijklmnopq")).Times(1);
     presenter.Update(1.0f);
     ::testing::Mock::VerifyAndClearExpectations(&dev);
 
     // t = 1.5s: lines 0 and 1 advance to offset 2; line 2 stays at offset 1
-    EXPECT_CALL(dev, SetMfdLine(0, "23456789ABCDEFGH")).Times(1);
-    EXPECT_CALL(dev, SetMfdLine(1, "CDEFGHIJKLMNOPQR")).Times(1);
+    EXPECT_CALL(dev, SetMfdLine(0, "CDEFGHIJKLMNOPQR")).Times(1);
+    EXPECT_CALL(dev, SetMfdLine(1, "23456789ABCDEFGH")).Times(1);
     EXPECT_CALL(dev, SetMfdLine(2, _)).Times(0);
     presenter.Update(0.5f);
     ::testing::Mock::VerifyAndClearExpectations(&dev);
 
-    // t = 2.0s: only line 1 advances to offset 3
-    EXPECT_CALL(dev, SetMfdLine(0, _)).Times(0);
-    EXPECT_CALL(dev, SetMfdLine(1, "DEFGHIJKLMNOPQRS")).Times(1);
-    EXPECT_CALL(dev, SetMfdLine(2, _)).Times(0);
-    presenter.Update(0.5f);
-    ::testing::Mock::VerifyAndClearExpectations(&dev);
-
-    // t = 3.0s: line 1 reached offset 4 at 2.5s; at 3.0s line 2 wraps to 0
-    EXPECT_CALL(dev, SetMfdLine(0, _)).Times(0);
-    EXPECT_CALL(dev, SetMfdLine(1, "EFGHIJKLMNOPQRST")).Times(1);
-    EXPECT_CALL(dev, SetMfdLine(2, "abcdefghijklmnop")).Times(1);
-    presenter.Update(1.0f);
-    ::testing::Mock::VerifyAndClearExpectations(&dev);
-
-    // t = 3.5s: line 0 wraps to 0 while line 1 remains halted at offset 4
-    EXPECT_CALL(dev, SetMfdLine(0, "0123456789ABCDEF")).Times(1);
+    // t = 2.0s: only line 0 advances to offset 3
+    EXPECT_CALL(dev, SetMfdLine(0, "DEFGHIJKLMNOPQRS")).Times(1);
     EXPECT_CALL(dev, SetMfdLine(1, _)).Times(0);
     EXPECT_CALL(dev, SetMfdLine(2, _)).Times(0);
     presenter.Update(0.5f);
     ::testing::Mock::VerifyAndClearExpectations(&dev);
 
-    // Changing only line 0 via UpdateDisplay resets line 0 without resetting line 1's offset
-    EXPECT_CALL(dev, SetMfdLine(0, "Landing Gear Dow")).Times(1);
-    EXPECT_CALL(dev, SetMfdLine(1, "EFGHIJKLMNOPQRST")).Times(1);
+    // t = 3.0s: line 0 reached offset 4 at 2.5s; at 3.0s line 2 wraps to 0
+    EXPECT_CALL(dev, SetMfdLine(0, "EFGHIJKLMNOPQRST")).Times(1);
+    EXPECT_CALL(dev, SetMfdLine(1, _)).Times(0);
+    EXPECT_CALL(dev, SetMfdLine(2, "abcdefghijklmnop")).Times(1);
+    presenter.Update(1.0f);
+    ::testing::Mock::VerifyAndClearExpectations(&dev);
+
+    // t = 3.5s: line 1 wraps to 0 while line 0 remains halted at offset 4
+    EXPECT_CALL(dev, SetMfdLine(0, _)).Times(0);
+    EXPECT_CALL(dev, SetMfdLine(1, "0123456789ABCDEF")).Times(1);
+    EXPECT_CALL(dev, SetMfdLine(2, _)).Times(0);
+    presenter.Update(0.5f);
+    ::testing::Mock::VerifyAndClearExpectations(&dev);
+
+    // Changing only line 1 via ShowAction + UpdateDisplay resets line 1 without resetting line 0's offset
+    EXPECT_CALL(dev, SetMfdLine(0, "EFGHIJKLMNOPQRST")).Times(1);
+    EXPECT_CALL(dev, SetMfdLine(1, "Landing Gear Dow")).Times(1);
     EXPECT_CALL(dev, SetMfdLine(2, "")).Times(1);
-    presenter.UpdateDisplay(false, false, "ABCDEFGHIJKLMNOPQRST", "Landing Gear Down");
+    presenter.ShowAction("Landing Gear Down");
+    presenter.UpdateDisplay(false, false, "ABCDEFGHIJKLMNOPQRST");
 }
 
 TEST(MfdPresenterTest, SanitizesUtf8BeforeScrollingAndHandlesFrameAccumulationAndShutdown) {
@@ -800,6 +807,205 @@ TEST(MfdPresenterTest, SanitizesUtf8BeforeScrollingAndHandlesFrameAccumulationAn
 
     EXPECT_CALL(dev, SetMfdLine(_, _)).Times(0);
     presenter.Update(2.0f);
+}
+
+TEST(MfdPresenterTest, ClearsReleasedButtonActionAfterFourSeconds) {
+    NiceMock<x52::testing::MockX52Device> dev;
+    MfdPresenter presenter(dev);
+
+    presenter.UpdateDisplay(false, false, "Cessna 172");
+    ::testing::Mock::VerifyAndClearExpectations(&dev);
+
+    EXPECT_CALL(dev, SetMfdLine(1, "Flaps Down")).Times(1);
+    presenter.ShowAction("Flaps Down", 4);
+    ::testing::Mock::VerifyAndClearExpectations(&dev);
+
+    EXPECT_CALL(dev, SetMfdLine(_, _)).Times(0);
+    presenter.Update(0.5f);
+    presenter.NotifyButtonReleased(4);
+    presenter.Update(3.49f);
+    ::testing::Mock::VerifyAndClearExpectations(&dev);
+
+    EXPECT_CALL(dev, SetMfdLine(1, "")).Times(1);
+    presenter.Update(0.01f);
+    ::testing::Mock::VerifyAndClearExpectations(&dev);
+
+    // No duplicate clear after expiry
+    EXPECT_CALL(dev, SetMfdLine(_, _)).Times(0);
+    presenter.Update(2.0f);
+    ::testing::Mock::VerifyAndClearExpectations(&dev);
+
+    // Verify 400 x 10ms frame accumulation clears cleanly at 4.0s
+    EXPECT_CALL(dev, SetMfdLine(1, "Gear Toggle")).Times(1);
+    presenter.ShowAction("Gear Toggle", 5);
+    presenter.NotifyButtonReleased(5);
+    ::testing::Mock::VerifyAndClearExpectations(&dev);
+
+    EXPECT_CALL(dev, SetMfdLine(_, _)).Times(0);
+    for (int i = 0; i < 399; ++i) {
+        presenter.Update(0.01f);
+    }
+    ::testing::Mock::VerifyAndClearExpectations(&dev);
+
+    EXPECT_CALL(dev, SetMfdLine(1, "")).Times(1);
+    presenter.Update(0.01f);
+}
+
+TEST(MfdPresenterTest, HoldsButtonActionPastFourSecondsAndClearsOnRelease) {
+    NiceMock<x52::testing::MockX52Device> dev;
+    MfdPresenter presenter(dev);
+
+    presenter.UpdateDisplay(false, false, "Cessna 172");
+    ::testing::Mock::VerifyAndClearExpectations(&dev);
+
+    EXPECT_CALL(dev, SetMfdLine(1, "Push To Talk")).Times(1);
+    presenter.ShowAction("Push To Talk", 0);
+    ::testing::Mock::VerifyAndClearExpectations(&dev);
+
+    // Remains displayed past 4.0s while button is held, and unrelated release does not clear it
+    EXPECT_CALL(dev, SetMfdLine(_, _)).Times(0);
+    presenter.Update(6.5f);
+    presenter.NotifyButtonReleased(1);
+    ::testing::Mock::VerifyAndClearExpectations(&dev);
+
+    // Releasing the held button after >= 4.0s clears immediately
+    EXPECT_CALL(dev, SetMfdLine(1, "")).Times(1);
+    presenter.NotifyButtonReleased(0);
+}
+
+TEST(MfdPresenterTest, ReplacesActionOnNewButtonPressAndTracksOnlyLatestButton) {
+    NiceMock<x52::testing::MockX52Device> dev;
+    MfdPresenter presenter(dev);
+
+    presenter.UpdateDisplay(false, false, "Cessna 172");
+    ::testing::Mock::VerifyAndClearExpectations(&dev);
+
+    EXPECT_CALL(dev, SetMfdLine(1, "Action A")).Times(1);
+    presenter.ShowAction("Action A", 1);
+    presenter.Update(2.0f);
+    ::testing::Mock::VerifyAndClearExpectations(&dev);
+
+    // Pressing button B replaces Line 1 and resets the 4.0s timer
+    EXPECT_CALL(dev, SetMfdLine(1, "Action B")).Times(1);
+    presenter.ShowAction("Action B", 2);
+    ::testing::Mock::VerifyAndClearExpectations(&dev);
+
+    // Releasing button A must not clear or untrack button B
+    EXPECT_CALL(dev, SetMfdLine(_, _)).Times(0);
+    presenter.NotifyButtonReleased(1);
+    presenter.Update(3.99f);
+    presenter.NotifyButtonReleased(2);
+    ::testing::Mock::VerifyAndClearExpectations(&dev);
+
+    EXPECT_CALL(dev, SetMfdLine(1, "")).Times(1);
+    presenter.Update(0.01f);
+    ::testing::Mock::VerifyAndClearExpectations(&dev);
+
+    // Re-pressing the same button resets the 4.0s timer; ReleaseHeldButton clears >= 4.0s
+    EXPECT_CALL(dev, SetMfdLine(1, "Action C")).Times(2);
+    presenter.ShowAction("Action C", 7);
+    presenter.Update(3.5f);
+    presenter.ShowAction("Action C", 7);
+    ::testing::Mock::VerifyAndClearExpectations(&dev);
+
+    EXPECT_CALL(dev, SetMfdLine(_, _)).Times(0);
+    presenter.Update(3.5f);
+    presenter.ReleaseHeldButton();
+    presenter.Update(0.49f);
+    ::testing::Mock::VerifyAndClearExpectations(&dev);
+
+    EXPECT_CALL(dev, SetMfdLine(1, "")).Times(1);
+    presenter.Update(0.01f);
+    ::testing::Mock::VerifyAndClearExpectations(&dev);
+
+    // ReleaseHeldButton clears immediately when already >= 4.0s
+    EXPECT_CALL(dev, SetMfdLine(1, "Action D")).Times(1);
+    presenter.ShowAction("Action D", 8);
+    presenter.Update(4.5f);
+    ::testing::Mock::VerifyAndClearExpectations(&dev);
+
+    EXPECT_CALL(dev, SetMfdLine(1, "")).Times(1);
+    presenter.ReleaseHeldButton();
+}
+
+TEST(MfdPresenterTest, ClearsTransientMessagesAndLongScrollingActionAndProtectsSplashAndShutdown) {
+    NiceMock<x52::testing::MockX52Device> dev;
+    MfdPresenter presenter(dev);
+
+    // "Ready" shown before UpdateDisplay displays on Line 2 once aircraft loads and clears at 4.0s
+    presenter.ShowAction("Ready");
+    EXPECT_CALL(dev, SetMfdLine(0, "Cessna Skyhawk (")).Times(1);
+    EXPECT_CALL(dev, SetMfdLine(1, "Ready")).Times(1);
+    EXPECT_CALL(dev, SetMfdLine(2, "")).Times(1);
+    presenter.UpdateDisplay(false, false, "Cessna Skyhawk (G1000)");
+    ::testing::Mock::VerifyAndClearExpectations(&dev);
+
+    EXPECT_CALL(dev, SetMfdLine(0, _)).Times(::testing::AnyNumber());
+    EXPECT_CALL(dev, SetMfdLine(1, "")).Times(1);
+    presenter.Update(4.0f);
+    ::testing::Mock::VerifyAndClearExpectations(&dev);
+
+    // "Config Saved" transient message clears at 4.0s
+    EXPECT_CALL(dev, SetMfdLine(1, "Config Saved")).Times(1);
+    presenter.ShowAction("Config Saved");
+    ::testing::Mock::VerifyAndClearExpectations(&dev);
+
+    EXPECT_CALL(dev, SetMfdLine(0, _)).Times(::testing::AnyNumber());
+    EXPECT_CALL(dev, SetMfdLine(1, "")).Times(1);
+    presenter.Update(4.0f);
+    ::testing::Mock::VerifyAndClearExpectations(&dev);
+
+    // Long (>16 char) action scrolls on Line 1 while active and clears cleanly at 4.0s
+    presenter.UpdateDisplay(false, false, "ABCDEFGHIJKLMNOPQRST");
+    ::testing::Mock::VerifyAndClearExpectations(&dev);
+
+    EXPECT_CALL(dev, SetMfdLine(1, "0123456789ABCDEF")).Times(1);
+    presenter.ShowAction("0123456789ABCDEFGH", 3);
+    presenter.NotifyButtonReleased(3);
+    ::testing::Mock::VerifyAndClearExpectations(&dev);
+
+    EXPECT_CALL(dev, SetMfdLine(0, "BCDEFGHIJKLMNOPQ")).Times(1);
+    EXPECT_CALL(dev, SetMfdLine(1, "123456789ABCDEFG")).Times(1);
+    presenter.Update(1.0f);
+    ::testing::Mock::VerifyAndClearExpectations(&dev);
+
+    EXPECT_CALL(dev, SetMfdLine(0, _)).Times(::testing::AnyNumber());
+    EXPECT_CALL(dev, SetMfdLine(1, "23456789ABCDEFGH")).Times(1);
+    presenter.Update(0.5f);
+    ::testing::Mock::VerifyAndClearExpectations(&dev);
+
+    EXPECT_CALL(dev, SetMfdLine(0, _)).Times(::testing::AnyNumber());
+    EXPECT_CALL(dev, SetMfdLine(1, "")).Times(1);
+    presenter.Update(2.5f);
+    ::testing::Mock::VerifyAndClearExpectations(&dev);
+
+    // Startup splash clears active action state so Update/NotifyButtonReleased cannot overwrite Line 1
+    presenter.ShowAction("Held Action", 4);
+    EXPECT_CALL(dev, SetMfdLine(0, "X52 Pro Config")).Times(1);
+    EXPECT_CALL(dev, SetMfdLine(1, "Copyright 2026")).Times(1);
+    EXPECT_CALL(dev, SetMfdLine(2, "Kyle D. Ross")).Times(1);
+    presenter.UpdateDisplay(false, false, "");
+    ::testing::Mock::VerifyAndClearExpectations(&dev);
+
+    EXPECT_CALL(dev, SetMfdLine(_, _)).Times(0);
+    presenter.Update(5.0f);
+    presenter.NotifyButtonReleased(4);
+    ::testing::Mock::VerifyAndClearExpectations(&dev);
+
+    // Shutdown clears active action state as well
+    presenter.UpdateDisplay(false, false, "Cessna 172");
+    presenter.ShowAction("Held Action", 4);
+    ::testing::Mock::VerifyAndClearExpectations(&dev);
+
+    EXPECT_CALL(dev, SetMfdLine(0, "X52 Professional")).Times(1);
+    EXPECT_CALL(dev, SetMfdLine(1, "  Space/Flight")).Times(1);
+    EXPECT_CALL(dev, SetMfdLine(2, "   H.O.T.A.S.")).Times(1);
+    presenter.ApplyShutdownState();
+    ::testing::Mock::VerifyAndClearExpectations(&dev);
+
+    EXPECT_CALL(dev, SetMfdLine(_, _)).Times(0);
+    presenter.Update(5.0f);
+    presenter.NotifyButtonReleased(4);
 }
 
 TEST(AircraftDetectorTest, EmitsOnlyOnChange) {

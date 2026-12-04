@@ -97,6 +97,7 @@
       enabled: true,
       speed: 20,
       deadzone: 1,
+      rotation_degrees: 0,
       invert_x: false,
       invert_y: false,
       invert_scroll: false,
@@ -273,6 +274,7 @@
         enabled: true,
         speed: 20,
         deadzone: 1,
+        rotation_degrees: 0,
         invert_x: false,
         invert_y: false,
         invert_scroll: false,
@@ -401,12 +403,15 @@
     const mouseEnabled = mouse.enabled !== false;
     const speed = typeof mouse.speed === "number" ? mouse.speed : 20;
     const deadzone = typeof mouse.deadzone === "number" ? mouse.deadzone : 1;
+    const rotation = [0, 90, 180, 270].includes(Number(mouse.rotation_degrees))
+      ? Number(mouse.rotation_degrees) : 0;
 
     document.getElementById("mouse-enabled").checked = mouseEnabled;
     document.getElementById("mouse-speed").value = String(speed);
     document.getElementById("mouse-speed-val").textContent = String(speed);
     document.getElementById("mouse-deadzone").value = String(deadzone);
     document.getElementById("mouse-deadzone-val").textContent = String(deadzone);
+    document.getElementById("mouse-rotation").value = String(rotation);
     document.getElementById("mouse-invert-x").checked = Boolean(mouse.invert_x);
     document.getElementById("mouse-invert-y").checked = Boolean(mouse.invert_y);
     document.getElementById("mouse-invert-scroll").checked = Boolean(mouse.invert_scroll);
@@ -414,6 +419,7 @@
 
     document.getElementById("mouse-speed").disabled = !mouseEnabled;
     document.getElementById("mouse-deadzone").disabled = !mouseEnabled;
+    document.getElementById("mouse-rotation").disabled = !mouseEnabled;
     document.getElementById("mouse-invert-x").disabled = !mouseEnabled;
     document.getElementById("mouse-invert-y").disabled = !mouseEnabled;
     document.getElementById("mouse-invert-scroll").disabled = !mouseEnabled;
@@ -1885,6 +1891,7 @@
       scheduleHardwarePreview();
     });
 
+    bindGlobalChange("mouse-rotation", (el) => { ensureMouseObject().rotation_degrees = Number(el.value) || 0; });
     bindGlobalChange("mouse-invert-x", (el) => { ensureMouseObject().invert_x = el.checked; });
     bindGlobalChange("mouse-invert-y", (el) => { ensureMouseObject().invert_y = el.checked; });
     bindGlobalChange("mouse-invert-scroll", (el) => { ensureMouseObject().invert_scroll = el.checked; });

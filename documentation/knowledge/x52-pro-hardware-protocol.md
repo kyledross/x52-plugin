@@ -187,8 +187,8 @@ The X52 Pro LEDs are **not RGB-addressable**:
     - **Line 2:** `Copyright 2026`
     - **Line 3:** `Kyle D. Ross`
   - **Active aircraft loaded:**
-    - **Line 1:** Pressed button `Description` (or `Ready` / `Unmapped`)
-    - **Line 2:** Active aircraft friendly name (`acf_ui_name`, fitted/truncated to 16 characters)
+    - **Line 1:** Active aircraft friendly name (`acf_ui_name`, horizontally scrolled when wider than 16 characters)
+    - **Line 2:** Transient status (`Ready`, `Config Saved`) or pressed button `Description` (or `Unmapped`), auto-clearing once displayed for 4 seconds or after the button is released, whichever is last
     - **Line 3:** `[Clutch]` when clutch mode is engaged; blank otherwise
 - The **MODE `1` / `2` / `3`** indicator at the top of the MFD is controlled in hardware by the rotary switch; the **`SHIFT`** indicator is controlled by software via `0xfd`.
 - The **Clock / Date / Stopwatch** section at the bottom of the MFD runs in controller firmware once initialized (`0xc0`–`0xc8`), synchronized on connect and on minute rollover.

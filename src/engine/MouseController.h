@@ -65,6 +65,11 @@ public:
     static double ComputeAxisNormalized(uint8_t rawValue, int deadzone, bool invert);
 
     /**
+     * @brief Rotates normalized screen-space pointer axes clockwise by 0, 90, 180, or 270 degrees.
+     */
+    static void ApplyAxisRotation(double& x, double& y, int rotationDegrees);
+
+    /**
      * @brief Maps the 1..100 user speed setting to maximum pixels per second.
      */
     static double SpeedToPixelsPerSecond(int speed);

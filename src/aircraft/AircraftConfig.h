@@ -152,11 +152,14 @@ struct MouseSettings {
     bool enabled = true;
     int speed = kMouseSpeedDefault;
     int deadzone = kMouseDeadzoneDefault;
+    int rotationDegrees = 0;
     bool invertX = false;
     bool invertY = false;
     bool invertScroll = false;
     bool scrollClickRightClick = true;
 };
+
+int SanitizeMouseRotationDegrees(int degrees);
 
 /**
  * @brief Global plugin preferences stored in settings.json.
