@@ -471,5 +471,73 @@ TEST_F(BrowserBridgeTest, PreviewsSavesAndDiscardsMouseSettings) {
     EXPECT_TRUE(mouseController.Settings().scrollClickRightClick);
 }
 
+TEST_F(BrowserBridgeTest, PreviewAndSaveSupportSimulatorLocalClockMode) {
+    NiceMock<x52::testing::MockX52Device> dev;
+    NiceMock<x52::testing::MockXPlaneApi> xp;
+
+    int zuluDr = 1;
+    int localDr = 2;
+    int daysDr = 3;
+    ON_CALL(xp, FindDataRef("sim/time/zulu_time_sec")).WillByDefault(Return(&zuluDr));
+    ON_CALL(xp, FindDataRef("sim/time/local_time_sec")).WillByDefault(Return(&localDr));
+    ON_CALL(xp, FindDataRef("sim/time/local_date_days")).WillByDefault(Return(&daysDr));
+    ON_CALL(xp, GetDataf(&zuluDr)).WillByDefault(Return(12.0f * 3600.0f));
+    ON_CALL(xp, GetDataf(&localDr)).WillByDefault(Return(8.0f * 3600.0f)); // -240 min
+    ON_CALL(xp, GetDatai(&daysDr)).WillByDefault(Return(100));
+
+    aircraft::ConfigRepository repo(m_tempDir);
+    aircraft::GlobalSettings globalSettings = repo.LoadGlobalSettings();
+    engine::MappingEngine engine(xp);
+    engine::MfdPresenter presenter(dev);
+    engine::LedController ledController(dev, xp);
+    catalog::SimulatorCatalog catalog;
+
+    BrowserBridge bridge(
+        dev, repo, engine, presenter, ledController, catalog, xp, globalSettings);
+
+    X52ClockConfig previewClock{};
+    EXPECT_CALL(dev, SetClock(_)).WillOnce(::testing::SaveArg<0>(&previewClock));
+    const auto previewRes = nlohmann::json::parse(bridge.HandlePreviewHardware(R"({
+        "globalSettings": {
+            "clock": {
+                "source": "simulator",
+                "clock2_mode": "simulator_local",
+                "clock2_offset_minutes": 60,
+                "clock3_mode": "fixed",
+                "clock3_offset_minutes": -300
+            }
+        }
+    })"));
+    EXPECT_TRUE(previewRes["ok"].get<bool>());
+    EXPECT_EQ(previewClock.clock2OffsetMinutes, -240);
+    EXPECT_EQ(previewClock.clock3OffsetMinutes, -300);
+    EXPECT_EQ(globalSettings.clock2Mode, aircraft::ClockOffsetMode::Fixed);
+
+    X52ClockConfig savedClock{};
+    EXPECT_CALL(dev, SetClock(_)).WillOnce(::testing::SaveArg<0>(&savedClock));
+    const auto saveRes = nlohmann::json::parse(bridge.HandleSaveConfig(R"({
+        "globalSettings": {
+            "clock": {
+                "source": "simulator",
+                "clock2_mode": "simulator_local",
+                "clock2_offset_minutes": 60,
+                "clock3_mode": "simulator_local",
+                "clock3_offset_minutes": -300
+            }
+        }
+    })"));
+    EXPECT_TRUE(saveRes["ok"].get<bool>());
+    EXPECT_EQ(savedClock.clock2OffsetMinutes, -240);
+    EXPECT_EQ(savedClock.clock3OffsetMinutes, -240);
+    EXPECT_EQ(globalSettings.clock2Mode, aircraft::ClockOffsetMode::SimulatorLocal);
+    EXPECT_EQ(globalSettings.clock3Mode, aircraft::ClockOffsetMode::SimulatorLocal);
+
+    const aircraft::GlobalSettings reloaded = repo.LoadGlobalSettings();
+    EXPECT_EQ(reloaded.clock2Mode, aircraft::ClockOffsetMode::SimulatorLocal);
+    EXPECT_EQ(reloaded.clock2OffsetMinutes, 60);
+    EXPECT_EQ(reloaded.clock3Mode, aircraft::ClockOffsetMode::SimulatorLocal);
+    EXPECT_EQ(reloaded.clock3OffsetMinutes, -300);
+}
+
 } // namespace
 } // namespace x52::ui

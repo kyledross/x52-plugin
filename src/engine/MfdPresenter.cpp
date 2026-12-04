@@ -46,6 +46,30 @@ bool DateEquals(const X52DateConfig& a, const X52DateConfig& b) {
            a.format == b.format;
 }
 
+int ComputeOffsetMinutesFromSecondsDiff(double diffSec) {
+    double wrapped = std::fmod(diffSec, 86400.0);
+    if (wrapped > 43200.0) {
+        wrapped -= 86400.0;
+    } else if (wrapped <= -43200.0) {
+        wrapped += 86400.0;
+    }
+    int minutes = static_cast<int>(std::lround(wrapped / 60.0));
+    if (minutes == -720) {
+        minutes = 720;
+    }
+    return minutes;
+}
+
+int NormalizeOffsetMinutes(int diffMinutes) {
+    int wrapped = diffMinutes % 1440;
+    if (wrapped > 720) {
+        wrapped -= 1440;
+    } else if (wrapped <= -720) {
+        wrapped += 1440;
+    }
+    return wrapped;
+}
+
 } // namespace
 
 MfdPresenter::MfdPresenter(IX52Device& device)
@@ -183,7 +207,29 @@ void MfdPresenter::SyncClockAndDate(const aircraft::GlobalSettings& settings,
     X52DateConfig dateCfg{};
     dateCfg.format = settings.dateFormat;
 
+    const bool needSimLocalOffset =
+        settings.clock2Mode == aircraft::ClockOffsetMode::SimulatorLocal ||
+        settings.clock3Mode == aircraft::ClockOffsetMode::SimulatorLocal;
+
+    bool localReadAttempted = false;
+    bool hasLocalSec = false;
+    float localSec = -1.0f;
+    auto readLocalSec = [&]() -> bool {
+        if (!localReadAttempted) {
+            localReadAttempted = true;
+            if (!m_localSecRef) {
+                m_localSecRef = xplane.FindDataRef("sim/time/local_time_sec");
+            }
+            if (m_localSecRef) {
+                localSec = xplane.GetDataf(m_localSecRef);
+                hasLocalSec = std::isfinite(localSec) && localSec >= 0.0f;
+            }
+        }
+        return hasLocalSec;
+    };
+
     bool usedSim = false;
+    float zuluSec = -1.0f;
     if (settings.clockSource == aircraft::ClockSource::Simulator) {
         if (!m_zuluSecRef) {
             m_zuluSecRef = xplane.FindDataRef("sim/time/zulu_time_sec");
@@ -195,11 +241,10 @@ void MfdPresenter::SyncClockAndDate(const aircraft::GlobalSettings& settings,
             m_dateDaysRef = xplane.FindDataRef("sim/time/local_date_days");
         }
 
-        float zuluSec = -1.0f;
         if (m_zuluSecRef) {
             zuluSec = xplane.GetDataf(m_zuluSecRef);
-            if (zuluSec >= 0.0f) {
-                const int totalMinutes = static_cast<int>(std::floor(zuluSec / 60.0f));
+            if (std::isfinite(zuluSec) && zuluSec >= 0.0f) {
+                const int totalMinutes = static_cast<int>(std::floor(static_cast<double>(zuluSec) / 60.0));
                 clockCfg.clock1Hour = (totalMinutes / 60) % 24;
                 clockCfg.clock1Minute = totalMinutes % 60;
                 usedSim = true;
@@ -209,15 +254,12 @@ void MfdPresenter::SyncClockAndDate(const aircraft::GlobalSettings& settings,
         if (usedSim && m_dateDaysRef) {
             const int localDayOfYear = std::clamp(xplane.GetDatai(m_dateDaysRef), 0, 365);
             int zuluDayAdjust = 0;
-            if (m_localSecRef) {
-                const float localSec = xplane.GetDataf(m_localSecRef);
-                if (localSec >= 0.0f) {
-                    const float diffSec = zuluSec - localSec;
-                    if (diffSec < -43200.0f) {
-                        zuluDayAdjust = 1;
-                    } else if (diffSec > 43200.0f) {
-                        zuluDayAdjust = -1;
-                    }
+            if (readLocalSec()) {
+                const float diffSec = zuluSec - localSec;
+                if (diffSec < -43200.0f) {
+                    zuluDayAdjust = 1;
+                } else if (diffSec > 43200.0f) {
+                    zuluDayAdjust = -1;
                 }
             }
 
@@ -245,6 +287,27 @@ void MfdPresenter::SyncClockAndDate(const aircraft::GlobalSettings& settings,
         dateCfg.year2Digit = (utcTm.tm_year + 1900) % 100;
         dateCfg.month = utcTm.tm_mon + 1;
         dateCfg.day = utcTm.tm_mday;
+    }
+
+    if (needSimLocalOffset) {
+        int simLocalOffsetMinutes = 0;
+        if (readLocalSec()) {
+            if (usedSim) {
+                simLocalOffsetMinutes = ComputeOffsetMinutesFromSecondsDiff(
+                    static_cast<double>(localSec) - static_cast<double>(zuluSec));
+            } else {
+                const int simLocalTotalMin =
+                    static_cast<int>(std::floor(static_cast<double>(localSec) / 60.0)) % 1440;
+                const int clock1TotalMin = clockCfg.clock1Hour * 60 + clockCfg.clock1Minute;
+                simLocalOffsetMinutes = NormalizeOffsetMinutes(simLocalTotalMin - clock1TotalMin);
+            }
+        }
+        if (settings.clock2Mode == aircraft::ClockOffsetMode::SimulatorLocal) {
+            clockCfg.clock2OffsetMinutes = simLocalOffsetMinutes;
+        }
+        if (settings.clock3Mode == aircraft::ClockOffsetMode::SimulatorLocal) {
+            clockCfg.clock3OffsetMinutes = simLocalOffsetMinutes;
+        }
     }
 
     if (force || !m_hasLastClock || !ClockEquals(clockCfg, m_lastClock)) {

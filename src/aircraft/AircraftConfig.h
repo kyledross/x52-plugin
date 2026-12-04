@@ -124,6 +124,17 @@ enum class ClockSource : uint8_t {
 std::string_view ClockSourceName(ClockSource source);
 bool ParseClockSource(std::string_view name, ClockSource& outSource);
 
+/**
+ * @brief Mode for calculating MFD Clock 2 and Clock 3 offsets relative to Clock 1.
+ */
+enum class ClockOffsetMode : uint8_t {
+    Fixed = 0,
+    SimulatorLocal
+};
+
+std::string_view ClockOffsetModeName(ClockOffsetMode mode);
+bool ParseClockOffsetMode(std::string_view name, ClockOffsetMode& outMode);
+
 std::string_view DateFormatName(X52DateFormat fmt);
 bool ParseDateFormatName(std::string_view name, X52DateFormat& outFmt);
 
@@ -156,8 +167,10 @@ struct GlobalSettings {
     bool clutchLatched = false;
     ClockSource clockSource = ClockSource::System;
     bool clock1Is24h = true;
+    ClockOffsetMode clock2Mode = ClockOffsetMode::Fixed;
     int clock2OffsetMinutes = 0;
     bool clock2Is24h = true;
+    ClockOffsetMode clock3Mode = ClockOffsetMode::Fixed;
     int clock3OffsetMinutes = 0;
     bool clock3Is24h = true;
     X52DateFormat dateFormat = X52DateFormat::MMDDYY;

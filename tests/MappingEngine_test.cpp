@@ -470,6 +470,126 @@ TEST(MfdPresenterTest, SyncsSimulatorZuluClockAndAdjustsUtcDateAcrossMidnight) {
     EXPECT_EQ(capturedDate.day, 11);
 }
 
+TEST(MfdPresenterTest, SyncsSimulatorLocalOffsetInSimulatorSourceModeAndFollowsChanges) {
+    NiceMock<x52::testing::MockX52Device> dev;
+    NiceMock<x52::testing::MockXPlaneApi> xp;
+    MfdPresenter presenter(dev);
+
+    int zuluDr = 1;
+    int localDr = 2;
+    int daysDr = 3;
+    ON_CALL(xp, FindDataRef("sim/time/zulu_time_sec")).WillByDefault(Return(&zuluDr));
+    ON_CALL(xp, FindDataRef("sim/time/local_time_sec")).WillByDefault(Return(&localDr));
+    ON_CALL(xp, FindDataRef("sim/time/local_date_days")).WillByDefault(Return(&daysDr));
+    ON_CALL(xp, GetDatai(&daysDr)).WillByDefault(Return(9));
+
+    aircraft::GlobalSettings gs;
+    gs.clockSource = aircraft::ClockSource::Simulator;
+    gs.clock2Mode = aircraft::ClockOffsetMode::SimulatorLocal;
+    gs.clock2OffsetMinutes = 999; // overridden while SimulatorLocal
+    gs.clock3Mode = aircraft::ClockOffsetMode::Fixed;
+    gs.clock3OffsetMinutes = 120;
+
+    const std::time_t sample2026 = 1781481600;
+    X52ClockConfig captured{};
+
+    // 1. Negative midnight-crossing offset: Zulu 02:30 (9000s), Local 21:00 (75600s) -> -330 min
+    EXPECT_CALL(xp, GetDataf(&zuluDr)).WillOnce(Return(2.5f * 3600.0f));
+    EXPECT_CALL(xp, GetDataf(&localDr)).WillOnce(Return(21.0f * 3600.0f));
+    EXPECT_CALL(dev, SetClock(_)).WillOnce(::testing::SaveArg<0>(&captured));
+    presenter.SyncClockAndDate(gs, xp, sample2026, true);
+    EXPECT_EQ(captured.clock1Hour, 2);
+    EXPECT_EQ(captured.clock1Minute, 30);
+    EXPECT_EQ(captured.clock2OffsetMinutes, -330);
+    EXPECT_EQ(captured.clock3OffsetMinutes, 120);
+
+    // 2. Positive midnight-crossing offset: Zulu 20:00 (72000s), Local 05:00 (18000s) -> +540 min
+    EXPECT_CALL(xp, GetDataf(&zuluDr)).WillOnce(Return(20.0f * 3600.0f));
+    EXPECT_CALL(xp, GetDataf(&localDr)).WillOnce(Return(5.0f * 3600.0f));
+    EXPECT_CALL(dev, SetClock(_)).WillOnce(::testing::SaveArg<0>(&captured));
+    presenter.SyncClockAndDate(gs, xp, sample2026, false);
+    EXPECT_EQ(captured.clock1Hour, 20);
+    EXPECT_EQ(captured.clock1Minute, 0);
+    EXPECT_EQ(captured.clock2OffsetMinutes, 540);
+
+    // 3. Non-30-min offset (e.g., UTC+5:45): Zulu 10:00, Local 15:45 -> +345 min
+    EXPECT_CALL(xp, GetDataf(&zuluDr)).WillOnce(Return(10.0f * 3600.0f));
+    EXPECT_CALL(xp, GetDataf(&localDr)).WillOnce(Return(15.75f * 3600.0f));
+    EXPECT_CALL(dev, SetClock(_)).WillOnce(::testing::SaveArg<0>(&captured));
+    presenter.SyncClockAndDate(gs, xp, sample2026, false);
+    EXPECT_EQ(captured.clock2OffsetMinutes, 345);
+
+    // 4. UTC+-12 canonicalization: -43200s -> +720 min
+    EXPECT_CALL(xp, GetDataf(&zuluDr)).WillOnce(Return(14.0f * 3600.0f));
+    EXPECT_CALL(xp, GetDataf(&localDr)).WillOnce(Return(2.0f * 3600.0f));
+    EXPECT_CALL(dev, SetClock(_)).WillOnce(::testing::SaveArg<0>(&captured));
+    presenter.SyncClockAndDate(gs, xp, sample2026, false);
+    EXPECT_EQ(captured.clock2OffsetMinutes, 720);
+
+    // 5. Minute-boundary float jitter immunity: Zulu 01:00:00.001, Local 19:59:59.999 -> -300 min
+    EXPECT_CALL(xp, GetDataf(&zuluDr)).WillOnce(Return(3600.001f));
+    EXPECT_CALL(xp, GetDataf(&localDr)).WillOnce(Return(71999.999f));
+    EXPECT_CALL(dev, SetClock(_)).WillOnce(::testing::SaveArg<0>(&captured));
+    presenter.SyncClockAndDate(gs, xp, sample2026, false);
+    EXPECT_EQ(captured.clock2OffsetMinutes, -300);
+
+    // 6. Mid-flight timezone change without Clock 1 minute changing still triggers SetClock
+    EXPECT_CALL(xp, GetDataf(&zuluDr)).WillOnce(Return(3600.001f));
+    EXPECT_CALL(xp, GetDataf(&localDr)).WillOnce(Return(75600.0f)); // -240 min
+    EXPECT_CALL(dev, SetClock(_)).WillOnce(::testing::SaveArg<0>(&captured));
+    presenter.SyncClockAndDate(gs, xp, sample2026, false);
+    EXPECT_EQ(captured.clock2OffsetMinutes, -240);
+}
+
+TEST(MfdPresenterTest, SyncsSimulatorLocalOffsetInSystemSourceModeAndHandlesMissingDataRef) {
+    NiceMock<x52::testing::MockX52Device> dev;
+    NiceMock<x52::testing::MockXPlaneApi> xp;
+    MfdPresenter presenter(dev);
+
+    int localDr = 2;
+    EXPECT_CALL(xp, FindDataRef("sim/time/local_time_sec")).WillOnce(Return(&localDr));
+
+    // 2026-12-04 17:00:00 UTC -> 17:00
+    std::tm utcTm{};
+    utcTm.tm_year = 2026 - 1900;
+    utcTm.tm_mon = 11;
+    utcTm.tm_mday = 4;
+    utcTm.tm_hour = 17;
+    utcTm.tm_min = 0;
+    utcTm.tm_sec = 0;
+    const std::time_t sampleUtc = timegm(&utcTm);
+
+    aircraft::GlobalSettings gs;
+    gs.clockSource = aircraft::ClockSource::System;
+    gs.clock2Mode = aircraft::ClockOffsetMode::Fixed;
+    gs.clock2OffsetMinutes = -300;
+    gs.clock3Mode = aircraft::ClockOffsetMode::SimulatorLocal;
+
+    X52ClockConfig captured{};
+    // Sim local time is 09:30 -> diff from 17:00 UTC is -450 min
+    EXPECT_CALL(xp, GetDataf(&localDr)).WillOnce(Return(9.5f * 3600.0f));
+    EXPECT_CALL(dev, SetClock(_)).WillOnce(::testing::SaveArg<0>(&captured));
+    presenter.SyncClockAndDate(gs, xp, sampleUtc, true);
+    EXPECT_EQ(captured.clock1Hour, 17);
+    EXPECT_EQ(captured.clock1Minute, 0);
+    EXPECT_EQ(captured.clock2OffsetMinutes, -300);
+    EXPECT_EQ(captured.clock3OffsetMinutes, -450);
+
+    // Sim local time moves to 02:15 (across midnight) -> +555 min relative to 17:00
+    EXPECT_CALL(xp, GetDataf(&localDr)).WillOnce(Return(2.25f * 3600.0f));
+    EXPECT_CALL(dev, SetClock(_)).WillOnce(::testing::SaveArg<0>(&captured));
+    presenter.SyncClockAndDate(gs, xp, sampleUtc, false);
+    EXPECT_EQ(captured.clock3OffsetMinutes, 555);
+
+    // Fallback when sim/time/local_time_sec is unavailable
+    NiceMock<x52::testing::MockXPlaneApi> xpMissing;
+    MfdPresenter presenterMissing(dev);
+    EXPECT_CALL(xpMissing, FindDataRef("sim/time/local_time_sec")).WillOnce(Return(nullptr));
+    EXPECT_CALL(dev, SetClock(_)).WillOnce(::testing::SaveArg<0>(&captured));
+    presenterMissing.SyncClockAndDate(gs, xpMissing, sampleUtc, true);
+    EXPECT_EQ(captured.clock3OffsetMinutes, 0);
+}
+
 TEST(MfdPresenterTest, AppliesShutdownStateWithLedsOffAndCenteredDefaultMfdText) {
     NiceMock<x52::testing::MockX52Device> dev;
     MfdPresenter presenter(dev);

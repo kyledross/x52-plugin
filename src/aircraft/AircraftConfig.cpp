@@ -333,6 +333,26 @@ bool ParseClockSource(std::string_view name, ClockSource& outSource) {
     return false;
 }
 
+std::string_view ClockOffsetModeName(ClockOffsetMode mode) {
+    switch (mode) {
+    case ClockOffsetMode::Fixed:          return "fixed";
+    case ClockOffsetMode::SimulatorLocal: return "simulator_local";
+    }
+    return "fixed";
+}
+
+bool ParseClockOffsetMode(std::string_view name, ClockOffsetMode& outMode) {
+    if (name == "fixed" || name == "Fixed") {
+        outMode = ClockOffsetMode::Fixed;
+        return true;
+    }
+    if (name == "simulator_local" || name == "SimulatorLocal" || name == "local") {
+        outMode = ClockOffsetMode::SimulatorLocal;
+        return true;
+    }
+    return false;
+}
+
 std::string_view DateFormatName(X52DateFormat fmt) {
     switch (fmt) {
     case X52DateFormat::DDMMYY: return "DDMMYY";
@@ -368,8 +388,10 @@ nlohmann::json GlobalSettings::ToJson() const {
         {"clock", {
             {"source", ClockSourceName(clockSource)},
             {"clock1_24h", clock1Is24h},
+            {"clock2_mode", ClockOffsetModeName(clock2Mode)},
             {"clock2_offset_minutes", clock2OffsetMinutes},
             {"clock2_24h", clock2Is24h},
+            {"clock3_mode", ClockOffsetModeName(clock3Mode)},
             {"clock3_offset_minutes", clock3OffsetMinutes},
             {"clock3_24h", clock3Is24h},
             {"date_format", DateFormatName(dateFormat)},
@@ -401,9 +423,19 @@ GlobalSettings GlobalSettings::FromJson(const nlohmann::json& j) {
             ParseClockSource(c["source"].get<std::string>(), s.clockSource);
         }
         s.clock1Is24h = c.value("clock1_24h", true);
-        s.clock2OffsetMinutes = std::clamp(c.value("clock2_offset_minutes", 0), -1440, 1440);
+        if (c.contains("clock2_mode") && c["clock2_mode"].is_string()) {
+            ParseClockOffsetMode(c["clock2_mode"].get<std::string>(), s.clock2Mode);
+        }
+        if (c.contains("clock2_offset_minutes") && c["clock2_offset_minutes"].is_number()) {
+            s.clock2OffsetMinutes = std::clamp(c["clock2_offset_minutes"].get<int>(), -1440, 1440);
+        }
         s.clock2Is24h = c.value("clock2_24h", true);
-        s.clock3OffsetMinutes = std::clamp(c.value("clock3_offset_minutes", 0), -1440, 1440);
+        if (c.contains("clock3_mode") && c["clock3_mode"].is_string()) {
+            ParseClockOffsetMode(c["clock3_mode"].get<std::string>(), s.clock3Mode);
+        }
+        if (c.contains("clock3_offset_minutes") && c["clock3_offset_minutes"].is_number()) {
+            s.clock3OffsetMinutes = std::clamp(c["clock3_offset_minutes"].get<int>(), -1440, 1440);
+        }
         s.clock3Is24h = c.value("clock3_24h", true);
         if (c.contains("date_format") && c["date_format"].is_string()) {
             ParseDateFormatName(c["date_format"].get<std::string>(), s.dateFormat);

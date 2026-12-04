@@ -29,7 +29,7 @@ This plugin enables per-aircraft, mode-aware and shifted button mapping, MFD con
      - `adjust_dataref_with_wrap`: Adds a signed delta (`+/-`) to a scalar or indexed array dataref and wraps around between `min` and `max` limits when both bounds are provided.
 4. **MFD, Clock/Date & Clutch Behavior:**
    - **3×16 MFD Text:** Before an aircraft loads, displays `X52 Pro Config` / `Copyright 2026` / `Kyle D. Ross`. Once an aircraft is loaded, Line 1 displays the pressed button's `Description` (or `Ready` / `Unmapped`); Line 2 displays the active aircraft name (`acf_ui_name`); Line 3 displays `[Clutch]` when clutch mode is engaged and is blank otherwise. Each line wider than 16 characters independently scrolls horizontally (1 s initial pause, 2 chars/s left scroll until the right-most character is visible, 2 s end halt, restart).
-   - **MFD Tab Controls:** MFD brightness slider (`0..128`), Clock 1/2/3 synchronization (12h/24h format, Clock 2/3 timezone offsets, source toggle between System Time and Simulator Time), Date format (`DD-MM-YY`, `MM-DD-YY`, `YY-MM-DD`), and Clutch settings (`Enable Clutch Mode`, `Latched Clutch Button`).
+   - **MFD Tab Controls:** MFD brightness slider (`0..128`), Clock 1/2/3 synchronization (12h/24h format, Clock 2/3 fixed GMT offsets or dynamic simulator local time tracking via `sim/time/local_time_sec`, source toggle between System Time and Simulator Time), Date format (`DD-MM-YY`, `MM-DD-YY`, `YY-MM-DD`), and Clutch settings (`Enable Clutch Mode`, `Latched Clutch Button`).
    - **Clutch Safe Mode:** Suppresses simulator command/dataref execution while engaged and flashes the Clutch & POV2 LEDs (`0xb4`), letting the pilot press buttons to inspect their MFD descriptions safely.
 5. **LEDs Tab (Static & DataRef-Driven Rules):**
    - Per-aircraft LED brightness slider (`0..128`).
@@ -183,8 +183,10 @@ Resources/plugins/x52-plugin/
       "clock": {
         "source": "system",
         "clock1_24h": true,
+        "clock2_mode": "fixed",
         "clock2_offset_minutes": 0,
         "clock2_24h": true,
+        "clock3_mode": "fixed",
         "clock3_offset_minutes": 0,
         "clock3_24h": true,
         "date_format": "MMDDYY"
@@ -203,7 +205,7 @@ Resources/plugins/x52-plugin/
 - **`ClutchController`:** Implements momentary hold vs. latched toggle on Clutch (`30`), disengaging cleanly if reconfigured from latched to momentary while released.
 - **`MfdPresenter`:**
   - Formats 3×16 lines with UTF-8 transliteration (startup/no aircraft: `X52 Pro Config` / `Copyright 2026` / `Kyle D. Ross`; with aircraft loaded: Line 1 pressed button `Description` or `Ready`/`Unmapped`, Line 2 `acf_ui_name`, Line 3 `[Clutch]` when clutch mode is engaged and blank otherwise), and drives independent per-line horizontal scrolling for lines exceeding 16 characters via `MfdPresenter::Update(float elapsedSec)` (1 s initial pause, 2 chars/s scroll, 2 s end halt, restart).
-  - Syncs `SHIFT` icon (`0xfd`), Clutch blink (`0xb4`), Clock 1/2/3 (`0xc0`–`0xc2`), and UTC Date (`0xc4`, `0xc8`, accounting for UTC vs. local day offsets in Simulator Clock mode), and restores centered power-up MFD text with LEDs off on shutdown.
+  - Syncs `SHIFT` icon (`0xfd`), Clutch blink (`0xb4`), Clock 1/2/3 (`0xc0`–`0xc2`, computing Clock 2/3 offsets dynamically from `sim/time/local_time_sec` when configured for simulator local time), and UTC Date (`0xc4`, `0xc8`, accounting for UTC vs. local day offsets in Simulator Clock mode), and restores centered power-up MFD text with LEDs off on shutdown.
 - **`LedController`:**
   - Evaluates ordered per-LED DataRef rules at 20 Hz with cached DataRef handles, mode filtering, 2 Hz software blinking, and ~5.5 Hz rapid LED identification while configuring an LED card in the UI.
 

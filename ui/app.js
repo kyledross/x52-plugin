@@ -85,8 +85,10 @@
     clock: {
       source: "system",
       clock1_24h: true,
+      clock2_mode: "fixed",
       clock2_offset_minutes: 0,
       clock2_24h: true,
+      clock3_mode: "fixed",
       clock3_offset_minutes: 0,
       clock3_24h: true,
       date_format: "MMDDYY",
@@ -324,6 +326,11 @@
 
   function populateOffsetSelect(selectEl) {
     selectEl.innerHTML = "";
+    const simLocalOpt = document.createElement("option");
+    simLocalOpt.value = "simulator_local";
+    simLocalOpt.textContent = "Local Time (Simulator)";
+    selectEl.appendChild(simLocalOpt);
+
     for (let min = -720; min <= 840; min += 30) {
       const sign = min >= 0 ? "+" : "-";
       const absMin = Math.abs(min);
@@ -379,9 +386,15 @@
     document.getElementById("clock-source").value = clk.source || "system";
     document.getElementById("date-format").value = clk.date_format || "MMDDYY";
     document.getElementById("clock1-24h").checked = clk.clock1_24h !== false;
-    document.getElementById("clock2-offset").value = String(clk.clock2_offset_minutes || 0);
+    document.getElementById("clock2-offset").value =
+      clk.clock2_mode === "simulator_local"
+        ? "simulator_local"
+        : String(clk.clock2_offset_minutes || 0);
     document.getElementById("clock2-24h").checked = clk.clock2_24h !== false;
-    document.getElementById("clock3-offset").value = String(clk.clock3_offset_minutes || 0);
+    document.getElementById("clock3-offset").value =
+      clk.clock3_mode === "simulator_local"
+        ? "simulator_local"
+        : String(clk.clock3_offset_minutes || 0);
     document.getElementById("clock3-24h").checked = clk.clock3_24h !== false;
 
     const mouse = ensureMouseObject();
@@ -1825,9 +1838,25 @@
     bindGlobalChange("clock-source", (el) => { draftGlobal.clock.source = el.value; });
     bindGlobalChange("date-format", (el) => { draftGlobal.clock.date_format = el.value; });
     bindGlobalChange("clock1-24h", (el) => { draftGlobal.clock.clock1_24h = el.checked; });
-    bindGlobalChange("clock2-offset", (el) => { draftGlobal.clock.clock2_offset_minutes = Number(el.value); });
+    bindGlobalChange("clock2-offset", (el) => {
+      if (!draftGlobal.clock) draftGlobal.clock = {};
+      if (el.value === "simulator_local") {
+        draftGlobal.clock.clock2_mode = "simulator_local";
+      } else {
+        draftGlobal.clock.clock2_mode = "fixed";
+        draftGlobal.clock.clock2_offset_minutes = Number(el.value);
+      }
+    });
     bindGlobalChange("clock2-24h", (el) => { draftGlobal.clock.clock2_24h = el.checked; });
-    bindGlobalChange("clock3-offset", (el) => { draftGlobal.clock.clock3_offset_minutes = Number(el.value); });
+    bindGlobalChange("clock3-offset", (el) => {
+      if (!draftGlobal.clock) draftGlobal.clock = {};
+      if (el.value === "simulator_local") {
+        draftGlobal.clock.clock3_mode = "simulator_local";
+      } else {
+        draftGlobal.clock.clock3_mode = "fixed";
+        draftGlobal.clock.clock3_offset_minutes = Number(el.value);
+      }
+    });
     bindGlobalChange("clock3-24h", (el) => { draftGlobal.clock.clock3_24h = el.checked; });
 
     document.getElementById("mouse-enabled").addEventListener("change", (e) => {

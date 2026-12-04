@@ -330,5 +330,39 @@ TEST_F(ConfigRepositoryTest, PersistsMouseSettingsAndPreservesDefaultsWhenMissin
     EXPECT_FALSE(reloaded.mouse.scrollClickRightClick);
 }
 
+TEST_F(ConfigRepositoryTest, PersistsClockOffsetModesAndDefaultsLegacySettingsToFixed) {
+    const auto legacy = GlobalSettings::FromJson(nlohmann::json{
+        {"schema_version", 1},
+        {"clock", {
+            {"source", "simulator"},
+            {"clock1_24h", true},
+            {"clock2_offset_minutes", -300},
+            {"clock2_24h", false},
+            {"clock3_offset_minutes", 120},
+            {"clock3_24h", true},
+            {"date_format", "DDMMYY"},
+        }},
+    });
+    EXPECT_EQ(legacy.clock2Mode, ClockOffsetMode::Fixed);
+    EXPECT_EQ(legacy.clock2OffsetMinutes, -300);
+    EXPECT_EQ(legacy.clock3Mode, ClockOffsetMode::Fixed);
+    EXPECT_EQ(legacy.clock3OffsetMinutes, 120);
+
+    ConfigRepository repo(m_tempDir);
+    GlobalSettings settings{};
+    settings.clockSource = ClockSource::Simulator;
+    settings.clock2Mode = ClockOffsetMode::SimulatorLocal;
+    settings.clock2OffsetMinutes = -300;
+    settings.clock3Mode = ClockOffsetMode::SimulatorLocal;
+    settings.clock3OffsetMinutes = 60;
+    ASSERT_TRUE(repo.SaveGlobalSettings(settings));
+
+    const GlobalSettings reloaded = repo.LoadGlobalSettings();
+    EXPECT_EQ(reloaded.clock2Mode, ClockOffsetMode::SimulatorLocal);
+    EXPECT_EQ(reloaded.clock2OffsetMinutes, -300);
+    EXPECT_EQ(reloaded.clock3Mode, ClockOffsetMode::SimulatorLocal);
+    EXPECT_EQ(reloaded.clock3OffsetMinutes, 60);
+}
+
 } // namespace
 } // namespace x52::aircraft
