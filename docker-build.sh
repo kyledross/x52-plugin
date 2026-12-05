@@ -90,6 +90,7 @@ docker run --rm \
         cp -v /source/LICENSE /output/LICENSE
         cp -v /source/LICENSES /output/LICENSES
         cp -v /source/NOTICE /output/NOTICE
+        cp -v /source/documentation/configuration-contract.md /output/AGENTS.md
         cp -v /source/resources/60-saitek-x52pro.rules /output/60-saitek-x52pro.rules
         cp -v /source/install.sh /output/install.sh
         cp -v /source/uninstall.sh /output/uninstall.sh

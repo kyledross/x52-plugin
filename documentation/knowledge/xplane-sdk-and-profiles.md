@@ -85,9 +85,12 @@ This document summarizes the X-Plane SDK capabilities, aircraft identification, 
 - `XPLMCountDataRefs()`, `XPLMGetDataRefsByIndex()`, and `XPLMGetDataRefInfo()` enumerate all registered datarefs—including custom aircraft and third-party plugin datarefs—along with exact runtime `XPLMDataTypeID` (`xplmType_Int`, `Float`, `Double`, `IntArray`, `FloatArray`, `Data`) and `writable` flag.
 - Listen for `XPLM_MSG_DATAREFS_ADDED` (coalesced by X-Plane) to refresh the runtime dataref catalog when new aircraft or plugins register datarefs.
 
-### Custom & Third-Party Plugin Commands
+### Custom & Third-Party Plugin Commands and Live Web API
 - There is no `XPLMCountCommands()` in the XPLM C/C++ API (verified against `XPLM_64.so` in X-Plane 12.4.4).
-- Starting with X-Plane 12.1.4, X-Plane's built-in **Local Web API** (enabled by default on `127.0.0.1:8086`, or `--web_server_port=<port>`) exposes `GET /api/v2/commands`, which returns all live registered commands—including third-party plugin and custom aircraft commands—with `name` and `description`.
+- Starting with X-Plane 12.1.4, X-Plane's built-in **Local Web API** (enabled by default on `127.0.0.1:8086`, or `--web_server_port=<port>`) exposes:
+  - `GET /api/v2/commands` — returns all live registered commands (including third-party plugin and custom aircraft commands) with `id`, `name`, and `description`.
+  - `GET /api/v2/datarefs` — returns all live registered datarefs with `id`, `name`, `value_type`, and `is_writable`.
+  - `GET /api/v2/datarefs/<id>/value` — reads a dataref's current live value (`byte[]` / `data` values are base64-encoded).
 - `WebApiCommandFetcher` queries `GET /api/v2/commands` on a background thread (never blocking the flight loop) on enable, aircraft load, `XPLM_MSG_DATAREFS_ADDED`, and when opening the Config UI, merging results into `SimulatorCatalog`.
 - If the Local Web API is disabled or unreachable, the UI falls back cleanly to `Commands.txt` while still allowing free-text entry of any custom command path (validated at runtime via `XPLMFindCommand`).
 
@@ -120,10 +123,10 @@ This document summarizes the X-Plane SDK capabilities, aircraft identification, 
 
 - **Plugin Binary Layout (Fat-Plugin Convention):**
   - `Resources/plugins/x52-plugin/lin_x64/x52-plugin.xpl` (64-bit ELF shared library). X-Plane 12's fat-plugin loader requires `Resources/plugins/<FolderName>/lin_x64/<FolderName>.xpl` to match `<FolderName>` identically; if the `.xpl` filename differs from the plugin directory name, X-Plane silently skips the directory without logging an error in `Log.txt`.
-  - Companion runtime assets (`ui/`, `LICENSE`, `LICENSES`, `NOTICE`) and persistent user data (`mappings/`, `settings.json`) reside under `Resources/plugins/x52-plugin/`.
+  - Companion runtime assets (`ui/`, `AGENTS.md`, `LICENSE`, `LICENSES`, `NOTICE`) and persistent user data (`mappings/`, `settings.json`) reside under `Resources/plugins/x52-plugin/`.
 - **X-Plane 12 Install Discovery:**
   - Read `~/.x-plane/x-plane_install_12.txt` (respecting `$SUDO_USER` if invoked with `sudo`, stripping CRLF `\r`, skipping empty lines, and selecting the most recently modified valid directory).
 - **Runtime Dependency Verification:**
   - Verify `glibc` compatibility, presence of `libusb-1.0.so.0` (with distro-specific install instructions if missing), and clean `ldd` resolution with no `not found` entries before copying the `.xpl` binary.
 - **Safe Uninstallation:**
-  - Removing `lin_x64/x52-plugin.xpl` (and `lin_x64/`, `ui/`, and license/notice metadata) disables and removes the plugin from X-Plane while **preserving `mappings/` (and `settings.json`) intact** so user-created aircraft mappings are retained across reinstalls or upgrades.
+  - Removing `lin_x64/x52-plugin.xpl` (and `lin_x64/`, `ui/`, `AGENTS.md`, and license/notice metadata) disables and removes the plugin from X-Plane while **preserving `mappings/` (and `settings.json`) intact** so user-created aircraft mappings are retained across reinstalls or upgrades.

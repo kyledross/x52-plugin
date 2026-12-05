@@ -35,6 +35,6 @@
 
 ## Documentation
 
-- **Keep Documentation in Sync:** Whenever features, UI behavior, configuration schemas, CLI flags, build/install steps, or hardware/protocol functionality are created or updated, update `README.md` and any other relevant files in `documentation/` (such as `documentation/user-design-document.md`, `documentation/implementation-plan.md`, and `documentation/knowledge/`).
+- **Keep Documentation in Sync:** Whenever features, UI behavior, configuration schemas, CLI flags, build/install steps, or hardware/protocol functionality are created or updated, update `README.md` and any other relevant files in `documentation/` (such as `documentation/configuration-contract.md`, `documentation/user-design-document.md`, `documentation/implementation-plan.md`, and `documentation/knowledge/`).
 - Keep documentation factual, concise, and free of promotional language.
 - Use paths relative to the project root in all documentation and agent instructions.

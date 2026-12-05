@@ -111,7 +111,16 @@ if [[ ! -f "$UNINSTALL_SRC" && -f "$SCRIPT_DIR/uninstall.sh" ]]; then
     UNINSTALL_SRC="$SCRIPT_DIR/uninstall.sh"
 fi
 
-for required_file in "$PLUGIN_BIN" "$SOURCE_DIR/LICENSE" "$SOURCE_DIR/LICENSES" "$SOURCE_DIR/NOTICE" "$UNINSTALL_SRC"; do
+if [[ "$SOURCE_DIR" == "$SCRIPT_DIR" && -f "$SCRIPT_DIR/documentation/configuration-contract.md" ]]; then
+    AGENTS_SRC="$SCRIPT_DIR/documentation/configuration-contract.md"
+else
+    AGENTS_SRC="$SOURCE_DIR/AGENTS.md"
+    if [[ ! -f "$AGENTS_SRC" && -f "$SCRIPT_DIR/documentation/configuration-contract.md" ]]; then
+        AGENTS_SRC="$SCRIPT_DIR/documentation/configuration-contract.md"
+    fi
+fi
+
+for required_file in "$PLUGIN_BIN" "$SOURCE_DIR/LICENSE" "$SOURCE_DIR/LICENSES" "$SOURCE_DIR/NOTICE" "$AGENTS_SRC" "$UNINSTALL_SRC"; do
     if [[ ! -f "$required_file" ]]; then
         echo "Error: Required artifact not found: $required_file" >&2
         echo "Run ./docker-build.sh first if running from the source repository." >&2
@@ -231,6 +240,7 @@ cp -r "$UI_SRC" "$DEST_DIR/ui"
 cp -f "$SOURCE_DIR/LICENSE" "$DEST_DIR/LICENSE"
 cp -f "$SOURCE_DIR/LICENSES" "$DEST_DIR/LICENSES"
 cp -f "$SOURCE_DIR/NOTICE" "$DEST_DIR/NOTICE"
+cp -f "$AGENTS_SRC" "$DEST_DIR/AGENTS.md"
 cp -f "$UNINSTALL_SRC" "$DEST_DIR/uninstall.sh"
 chmod 755 "$DEST_DIR/uninstall.sh"
 

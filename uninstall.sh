@@ -160,7 +160,7 @@ else
 
     rm -rf "$DEST_DIR/lin_x64"
     rm -rf "$DEST_DIR/ui"
-    rm -f "$DEST_DIR/LICENSE" "$DEST_DIR/LICENSES" "$DEST_DIR/NOTICE" "$DEST_DIR/uninstall.sh"
+    rm -f "$DEST_DIR/LICENSE" "$DEST_DIR/LICENSES" "$DEST_DIR/NOTICE" "$DEST_DIR/AGENTS.md" "$DEST_DIR/uninstall.sh"
 
     # Preserve mappings/ and settings.json; only remove top directory if empty
     rmdir "$DEST_DIR" 2>/dev/null || true

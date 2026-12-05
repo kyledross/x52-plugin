@@ -49,7 +49,7 @@ Because X-Plane also reads standard HID joystick buttons from the X52 Pro simult
 ./install.sh
 ```
 
-`install.sh` verifies shared library dependencies, detects your X-Plane 12 installation from `~/.x-plane/x-plane_install_12.txt` (or accepts `--xplane-dir <path>`), installs `lin_x64/x52-plugin.xpl`, `ui/`, licenses, and `uninstall.sh` into `<X-Plane 12>/Resources/plugins/x52-plugin/`, and installs [resources/60-saitek-x52pro.rules](resources/60-saitek-x52pro.rules) to `/etc/udev/rules.d/` for non-root USB, `hidraw`, and `/dev/uinput` access.
+`install.sh` verifies shared library dependencies, detects your X-Plane 12 installation from `~/.x-plane/x-plane_install_12.txt` (or accepts `--xplane-dir <path>`), installs `lin_x64/x52-plugin.xpl`, `ui/`, `AGENTS.md` (the configuration contract), licenses, and `uninstall.sh` into `<X-Plane 12>/Resources/plugins/x52-plugin/`, and installs [resources/60-saitek-x52pro.rules](resources/60-saitek-x52pro.rules) to `/etc/udev/rules.d/` for non-root USB, `hidraw`, and `/dev/uinput` access.
 
 Upgrading or reinstalling preserves `mappings/*.json` and `settings.json`.
 
@@ -75,10 +75,11 @@ Build the plugin and run the GoogleTest unit suite in the Ubuntu 26.04 container
 ./docker-build.sh
 ```
 
-Outputs are staged to `docker-output/` (`x52-plugin.xpl`, `ui/`, `install.sh`, `uninstall.sh`, `60-saitek-x52pro.rules`, `LICENSE`, `LICENSES`, `NOTICE`). Test binaries can also be run directly on an Ubuntu 26.04 host via `./docker-build/x52plugin_tests`.
+Outputs are staged to `docker-output/` (`x52-plugin.xpl`, `ui/`, `AGENTS.md`, `install.sh`, `uninstall.sh`, `60-saitek-x52pro.rules`, `LICENSE`, `LICENSES`, `NOTICE`). Test binaries can also be run directly on an Ubuntu 26.04 host via `./docker-build/x52plugin_tests`.
 
 ## Documentation & Knowledge Base
 
+- [Configuration Contract](documentation/configuration-contract.md) (installed as `AGENTS.md` in the plugin directory)
 - [Implementation Plan](documentation/implementation-plan.md)
 - [X52 Pro Hardware Protocol](documentation/knowledge/x52-pro-hardware-protocol.md)
 - [X-Plane SDK and Aircraft Profiles](documentation/knowledge/xplane-sdk-and-profiles.md)
