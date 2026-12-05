@@ -30,6 +30,7 @@ inline constexpr uint16_t kVendorId = 0x06a3;
 inline constexpr uint16_t kProductIdX52Pro = 0x0762;
 inline constexpr std::size_t kHidReportSize = 15;
 inline constexpr int kButtonCount = 39;
+inline constexpr int kModeCount = 3;
 inline constexpr std::size_t kMfdLines = 3;
 inline constexpr std::size_t kMfdLineChars = 16;
 inline constexpr uint8_t kMaxBrightness = 128;

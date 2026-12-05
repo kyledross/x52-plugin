@@ -63,8 +63,7 @@ LedController::LedController(IX52Device& device, xp::IXPlaneApi& xplane)
 void LedController::SetConfig(const aircraft::AircraftConfig& config) {
     m_mfdBrightness = config.mfdBrightness;
     m_ledBrightness = config.ledBrightness;
-    m_defaultLeds = config.leds;
-    m_rules = config.ledRules;
+    m_ledModes = config.ledModes;
     m_dataRefCache.clear();
     m_retryAccumSec = 0.0f;
     m_evalAccumSec = 0.0f;
@@ -124,7 +123,8 @@ void LedController::Update(float elapsedSec, int currentMode, bool force) {
         allowRetry = true;
     }
 
-    const bool modeChanged = (currentMode != m_lastMode);
+    const int sanitizedMode = std::clamp(currentMode, 1, kModeCount);
+    const bool modeChanged = (sanitizedMode != m_lastMode);
     const bool shouldEval = force || m_forceNextEval || modeChanged || blinkPhaseChanged ||
                             (m_evalAccumSec >= kEvalIntervalSec);
 
@@ -135,21 +135,19 @@ void LedController::Update(float elapsedSec, int currentMode, bool force) {
     m_evalAccumSec = 0.0f;
     m_forceNextEval = false;
     m_retryUnresolvedNow = false;
-    m_lastMode = currentMode;
+    m_lastMode = sanitizedMode;
 
     if (force) {
         m_device.SetMfdBrightness(m_mfdBrightness);
         m_device.SetLedBrightness(m_ledBrightness);
     }
 
+    const auto& modeCfg = m_ledModes[aircraft::AircraftConfig::ModeIndex(sanitizedMode)];
     for (std::size_t i = 0; i < kLedCount; ++i) {
-        X52LedColor resolved = m_defaultLeds[i];
+        X52LedColor resolved = modeCfg.states[i];
         bool shouldBlink = false;
 
-        for (const auto& rule : m_rules[i]) {
-            if (rule.mode.has_value() && *rule.mode != currentMode) {
-                continue;
-            }
+        for (const auto& rule : modeCfg.rules[i]) {
             if (rule.dataref.empty()) {
                 continue;
             }

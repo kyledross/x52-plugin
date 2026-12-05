@@ -38,7 +38,7 @@ class MfdPresenter {
 public:
     explicit MfdPresenter(IX52Device& device);
 
-    void ApplyAircraftLighting(const aircraft::AircraftConfig& config);
+    void ApplyAircraftLighting(const aircraft::AircraftConfig& config, int mode = 1);
     void ApplyShutdownState();
 
     void SetLine(uint8_t lineIndex, std::string_view text);

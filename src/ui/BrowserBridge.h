@@ -62,6 +62,7 @@ public:
     void RestoreSavedHardware();
 
     std::string BuildStatusEventJson() const;
+    std::string BuildInitialStateEventJson() const;
     std::string BuildAircraftChangedEventJson() const;
     std::string BuildWindowVisibilityEventJson(bool visible) const;
 
@@ -74,6 +75,7 @@ private:
         int types = 0;
     };
 
+    nlohmann::json BuildInitialStatePayloadJson() const;
     nlohmann::json BuildSavedAircraftJson() const;
     nlohmann::json BuildMouseStatusJson() const;
     static nlohmann::json BuildButtonMetadataJson();

@@ -79,6 +79,11 @@ std::string_view LedCompareOpName(LedCompareOp op);
 bool ParseLedCompareOp(std::string_view name, LedCompareOp& outOp);
 
 /**
+ * @brief Default per-LED static colors for a mode.
+ */
+std::array<X52LedColor, kLedCount> DefaultLedColors();
+
+/**
  * @brief Single ordered dataref condition controlling an LED's color/blink state.
  */
 struct LedRule {
@@ -86,11 +91,21 @@ struct LedRule {
     LedCompareOp op = LedCompareOp::Eq;
     double value = 1.0;
     X52LedColor color = X52LedColor::Green;
-    std::optional<int> mode;
     bool blink = false;
 
     nlohmann::json ToJson(X52LedId ledId) const;
     static LedRule FromJson(const nlohmann::json& j, X52LedId ledId);
+};
+
+/**
+ * @brief Per-mode LED static defaults and dataref-driven rules.
+ */
+struct ModeLedConfig {
+    std::array<X52LedColor, kLedCount> states = DefaultLedColors();
+    std::array<std::vector<LedRule>, kLedCount> rules{};
+
+    nlohmann::json ToJson() const;
+    static ModeLedConfig FromJson(const nlohmann::json& j);
 };
 
 /**
@@ -102,11 +117,15 @@ struct AircraftConfig {
     std::string aircraftName;
     uint8_t mfdBrightness = 100;
     uint8_t ledBrightness = 100;
-    std::array<X52LedColor, kLedCount> leds = DefaultLedColors();
-    std::array<std::vector<LedRule>, kLedCount> ledRules{};
+    std::array<ModeLedConfig, kModeCount> ledModes = DefaultLedModes();
     std::vector<ButtonMapping> mappings;
 
     static std::array<X52LedColor, kLedCount> DefaultLedColors();
+    static std::array<ModeLedConfig, kModeCount> DefaultLedModes();
+    static std::size_t ModeIndex(int mode);
+
+    ModeLedConfig& LedMode(int mode);
+    const ModeLedConfig& LedMode(int mode) const;
 
     const ButtonMapping* FindMapping(int button, int mode, bool shifted) const;
     nlohmann::json ToJson() const;

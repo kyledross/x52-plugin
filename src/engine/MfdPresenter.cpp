@@ -100,11 +100,12 @@ std::string MfdPresenter::VisibleWindow(const LineScrollState& line) {
     return line.fullText.substr(line.offset, kMfdLineChars);
 }
 
-void MfdPresenter::ApplyAircraftLighting(const aircraft::AircraftConfig& config) {
+void MfdPresenter::ApplyAircraftLighting(const aircraft::AircraftConfig& config, int mode) {
     m_device.SetMfdBrightness(config.mfdBrightness);
     m_device.SetLedBrightness(config.ledBrightness);
+    const auto& modeStates = config.LedMode(mode).states;
     for (std::size_t i = 0; i < kLedCount; ++i) {
-        m_device.SetLedColor(static_cast<X52LedId>(i), config.leds[i]);
+        m_device.SetLedColor(static_cast<X52LedId>(i), modeStates[i]);
     }
 }
 

@@ -31,15 +31,16 @@ This plugin enables per-aircraft, mode-aware and shifted button mapping, MFD con
    - **3×16 MFD Text:** Before an aircraft loads, displays `X52 Pro Config` / `Copyright 2026` / `Kyle D. Ross`. Once an aircraft is loaded, Line 1 displays the active aircraft name (`acf_ui_name`); Line 2 displays transient status (`Ready`, `Config Saved`) or the pressed button's `Description` (or `Unmapped`), clearing automatically once displayed for 4 seconds or after that button has been released, whichever is last; Line 3 displays `[Clutch]` when clutch mode is engaged and is blank otherwise. Each line wider than 16 characters independently scrolls horizontally (1 s initial pause, 2 chars/s left scroll until the right-most character is visible, 2 s end halt, restart).
    - **MFD Tab Controls:** MFD brightness slider (`0..128`), Clock 1/2/3 synchronization (12h/24h format, Clock 2/3 fixed GMT offsets or dynamic simulator local time tracking via `sim/time/local_time_sec`, source toggle between System Time and Simulator Time), Date format (`DD-MM-YY`, `MM-DD-YY`, `YY-MM-DD`), and Clutch settings (`Enable Clutch Mode`, `Latched Clutch Button`).
    - **Clutch Safe Mode:** Suppresses simulator command/dataref execution while engaged and flashes the Clutch & POV2 LEDs (`0xb4`), letting the pilot press buttons to inspect their MFD descriptions safely.
-5. **LEDs Tab (Static & DataRef-Driven Rules):**
-   - Per-aircraft LED brightness slider (`0..128`).
-   - 9 bi-color LEDs (`Fire A`, `Fire B`, `POV 2`, `Fire D`, `Fire E`, `Clutch`, `T1/T2`, `T3/T4`, `T5/T6`) offer `Off`, `Red`, `Amber`, `Green`.
-   - 2 single-color LEDs (`Fire`, `Throttle`) offer `Off`, `On`.
-   - Ordered per-LED DataRef rules evaluated top-to-bottom at 20 Hz (first match wins, falling back to the default color) with scalar or `dataref[N]` targets, operators (`==`, `!=`, `>`, `>=`, `<`, `<=`), optional mode filter (`1`/`2`/`3`), and optional 2 Hz software blinking.
+5. **LEDs Tab (Per-Mode Static Defaults & DataRef-Driven Rules):**
+   - Per-aircraft LED brightness slider (`0..128`), shared across modes.
+   - Per-mode (`Mode 1`, `Mode 2`, `Mode 3`) default LED colors and DataRef rules following the controller's active mode (or the top-bar mode selector when disconnected):
+     - 9 bi-color LEDs (`Fire A`, `Fire B`, `POV 2`, `Fire D`, `Fire E`, `Clutch`, `T1/T2`, `T3/T4`, `T5/T6`) offer `Off`, `Red`, `Amber`, `Green`.
+     - 2 single-color LEDs (`Fire`, `Throttle`) offer `Off`, `On`.
+     - Ordered per-LED DataRef rules evaluated top-to-bottom at 20 Hz (first match wins, falling back to that mode's default color) with scalar or `dataref[N]` targets, operators (`==`, `!=`, `>`, `>=`, `<`, `<=`), and optional 2 Hz software blinking.
    - Rapid ~5.5 Hz LED identification blinking while configuring an LED card, plus live DataRef value readouts.
 6. **Configuration UI (`X-52 Config`) & Suppression:**
    - Opened via **Plugins → X-52 Config** (or command `com/kyleross/x52plugin/toggle_config`) using X-Plane SDK 4.4.0's native CEF browser window (`xplm_WindowContentTypeBrowser`).
-   - **Simulator execution is suppressed while the `X-52 Config` window is visible**: the **Buttons** tab filters mappings to the controller's active mode (showing a manual mode selector only while the controller is disconnected) and pressing controller buttons highlights/scrolls or creates the matching `(button, mode, shifted)` row; pressing buttons on the **LEDs** tab selects/identifies the associated LED; presses are ignored on the **MFD** tab.
+   - **Simulator execution is suppressed while the `X-52 Config` window is visible**: the **Buttons** and **LEDs** tabs both follow the controller's active mode (with a top-bar manual mode selector shown only while the controller is disconnected); pressing controller buttons on **Buttons** highlights/scrolls or creates the matching `(button, mode, shifted)` row; pressing buttons on **LEDs** selects/identifies the associated LED; presses are ignored on **MFD**, **Mouse**, and **About**.
    - Explicit **Save** (validating duplicate `(button, mode, shifted)` rows and `adjust_dataref_with_wrap` bounds across all modes, reporting the offending mode when a validation error is in another mode) and **Discard** buttons. Clicking **Discard** or closing the window reverts both hardware MFD/LEDs and unsaved UI drafts back to the last saved state, and pauses background DataRef polling while hidden.
 7. **Hotplug & Disconnect Resilience:**
    - Handles absent controller at startup, mid-flight disconnect, and reconnection at any time, restoring MFD text, brightness, LED states, shift indicator, and clock/date automatically.
@@ -120,7 +121,7 @@ Resources/plugins/x52-plugin/
   - Persists per-aircraft `AircraftConfig` files (`mappings/<sanitized_name>.json`, hashed on `uiName` collision) and global `GlobalSettings` (`settings.json`) using atomic temp-file renames.
   - Logs JSON parse/write errors via `IXPlaneApi` without overwriting or duplicating broken hand-edited files.
   - Creates a blank stubbed JSON on first load for an aircraft; lists all saved aircraft (`aircraft_relative_path`, `aircraft_name`, filename) for the UI's **"Copy From..."** feature.
-  - Per-aircraft JSON schema (`v1`, with optional `leds.rules`):
+  - Per-aircraft JSON schema (`v1`, with per-mode `leds.modes["1".."3"]` and backward-compatible loading for legacy flat `leds.states` / `leds.rules`):
     ```json
     {
       "schema_version": 1,
@@ -131,30 +132,35 @@ Resources/plugins/x52-plugin/
       },
       "leds": {
         "brightness": 100,
-        "states": {
-          "fire": "on",
-          "fire_a": "green",
-          "fire_b": "green",
-          "pov_2": "green",
-          "fire_d": "green",
-          "fire_e": "green",
-          "clutch": "green",
-          "throttle": "on",
-          "t1_t2": "green",
-          "t3_t4": "green",
-          "t5_t6": "green"
-        },
-        "rules": {
-          "fire_a": [
-            {
-              "dataref": "sim/cockpit2/autopilot/servos_on",
-              "op": ">=",
-              "value": 1.0,
-              "color": "green",
-              "mode": null,
-              "blink": false
+        "modes": {
+          "1": {
+            "states": {
+              "fire": "on",
+              "fire_a": "green",
+              "fire_b": "green",
+              "pov_2": "green",
+              "fire_d": "green",
+              "fire_e": "green",
+              "clutch": "green",
+              "throttle": "on",
+              "t1_t2": "green",
+              "t3_t4": "green",
+              "t5_t6": "green"
+            },
+            "rules": {
+              "fire_a": [
+                {
+                  "dataref": "sim/cockpit2/autopilot/servos_on",
+                  "op": ">=",
+                  "value": 1.0,
+                  "color": "green",
+                  "blink": false
+                }
+              ]
             }
-          ]
+          },
+          "2": { "states": { "...": "..." } },
+          "3": { "states": { "...": "..." } }
         }
       },
       "mappings": [
@@ -207,7 +213,7 @@ Resources/plugins/x52-plugin/
   - Formats 3×16 lines with UTF-8 transliteration (startup/no aircraft: `X52 Pro Config` / `Copyright 2026` / `Kyle D. Ross`; with aircraft loaded: Line 1 `acf_ui_name`, Line 2 transient status or pressed button `Description`/`Unmapped` that auto-clears after 4 s or button release, whichever is last, Line 3 `[Clutch]` when clutch mode is engaged and blank otherwise), and drives independent per-line horizontal scrolling for lines exceeding 16 characters via `MfdPresenter::Update(float elapsedSec)` (1 s initial pause, 2 chars/s scroll, 2 s end halt, restart).
   - Syncs `SHIFT` icon (`0xfd`), Clutch blink (`0xb4`), Clock 1/2/3 (`0xc0`–`0xc2`, computing Clock 2/3 offsets dynamically from `sim/time/local_time_sec` when configured for simulator local time), and UTC Date (`0xc4`, `0xc8`, accounting for UTC vs. local day offsets in Simulator Clock mode), and restores centered power-up MFD text with LEDs off on shutdown.
 - **`LedController`:**
-  - Evaluates ordered per-LED DataRef rules at 20 Hz with cached DataRef handles, mode filtering, 2 Hz software blinking, and ~5.5 Hz rapid LED identification while configuring an LED card in the UI.
+  - Evaluates the active mode's ordered per-LED DataRef rules at 20 Hz with cached DataRef handles, immediate re-evaluation on mode change, 2 Hz software blinking, and ~5.5 Hz rapid LED identification while configuring an LED card in the UI.
 
 ### 2.4 Simulator Catalog (`src/catalog/`)
 - **`SimulatorCatalog`:** Parses `Resources/plugins/Commands.txt` and `Resources/plugins/DataRefs.txt` on startup, merges live registered datarefs via `XPLMCountDataRefs` / `XPLMGetDataRefInfo` on `XPLM_MSG_DATAREFS_ADDED`, and merges live commands from `WebApiCommandFetcher`.

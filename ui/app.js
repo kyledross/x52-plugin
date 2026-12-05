@@ -76,7 +76,14 @@
     aircraft_relative_path: "",
     aircraft_name: "",
     mfd: { brightness: 100 },
-    leds: { brightness: 100, states: {}, rules: {} },
+    leds: {
+      brightness: 100,
+      modes: {
+        "1": { states: {}, rules: {} },
+        "2": { states: {}, rules: {} },
+        "3": { states: {}, rules: {} },
+      },
+    },
     mappings: [],
   };
   let draftGlobal = {
@@ -108,6 +115,7 @@
   let isAircraftDirty = false;
   let isGlobalDirty = false;
   let initialStateLoaded = false;
+  let initialStateInFlight = false;
   let isWindowVisible = true;
   let highlightedIndex = -1;
   let currentMode = 1;
@@ -188,13 +196,28 @@
   }
 
   function updateOfflineModeControl() {
-    const field = document.getElementById("offline-mode-field");
+    const badge = document.getElementById("mode-badge");
     const select = document.getElementById("offline-mode-select");
-    if (field) {
-      field.classList.toggle("hidden", isControllerConnected);
+    if (badge) {
+      badge.classList.toggle("hidden", !isControllerConnected);
+      badge.textContent = "Mode " + currentMode;
     }
     if (select) {
+      select.classList.toggle("hidden", isControllerConnected);
       select.value = String(currentMode);
+    }
+  }
+
+  function onModeChanged() {
+    hideAutocomplete();
+    renderMappingsTable();
+    renderLeds();
+    if (activeTab === "leds") {
+      pollLiveDataRefs();
+      scheduleHardwarePreview();
+      if (activeIdentifyLed) {
+        setActiveIdentifyLed(activeIdentifyLed, true);
+      }
     }
   }
 
@@ -259,10 +282,8 @@
       modeBadge.textContent = "Mode " + currentMode;
       updateOfflineModeControl();
       if (modeChanged) {
-        hideAutocomplete();
-        renderMappingsTable();
-      }
-      if (activeTab === "leds") {
+        onModeChanged();
+      } else if (activeTab === "leds") {
         refreshLiveLedIndicators();
       }
     }
@@ -439,12 +460,52 @@
   }
 
   function ensureLedsObject() {
-    if (!draftConfig.leds) {
-      draftConfig.leds = { brightness: 100, states: {}, rules: {} };
+    if (!draftConfig.leds || typeof draftConfig.leds !== "object") {
+      draftConfig.leds = { brightness: 100, modes: {} };
     }
-    if (!draftConfig.leds.states) draftConfig.leds.states = {};
-    if (!draftConfig.leds.rules) draftConfig.leds.rules = {};
+    if (!draftConfig.leds.modes || typeof draftConfig.leds.modes !== "object") {
+      const legacyStates = (draftConfig.leds.states && typeof draftConfig.leds.states === "object")
+        ? draftConfig.leds.states : {};
+      const legacyRules = (draftConfig.leds.rules && typeof draftConfig.leds.rules === "object")
+        ? draftConfig.leds.rules : {};
+      draftConfig.leds.modes = {
+        "1": { states: { ...legacyStates }, rules: {} },
+        "2": { states: { ...legacyStates }, rules: {} },
+        "3": { states: { ...legacyStates }, rules: {} },
+      };
+      Object.keys(legacyRules).forEach((ledKey) => {
+        const list = Array.isArray(legacyRules[ledKey]) ? legacyRules[ledKey] : [];
+        list.forEach((r) => {
+          if (!r || typeof r !== "object") return;
+          const m = (r.mode === 1 || r.mode === 2 || r.mode === 3) ? String(r.mode) : "1";
+          if (!Array.isArray(draftConfig.leds.modes[m].rules[ledKey])) {
+            draftConfig.leds.modes[m].rules[ledKey] = [];
+          }
+          const { mode: _ignored, ...rest } = r;
+          draftConfig.leds.modes[m].rules[ledKey].push(rest);
+        });
+      });
+      delete draftConfig.leds.states;
+      delete draftConfig.leds.rules;
+    }
+    ["1", "2", "3"].forEach((m) => {
+      if (!draftConfig.leds.modes[m] || typeof draftConfig.leds.modes[m] !== "object") {
+        draftConfig.leds.modes[m] = { states: {}, rules: {} };
+      }
+      if (!draftConfig.leds.modes[m].states || typeof draftConfig.leds.modes[m].states !== "object") {
+        draftConfig.leds.modes[m].states = {};
+      }
+      if (!draftConfig.leds.modes[m].rules || typeof draftConfig.leds.modes[m].rules !== "object") {
+        draftConfig.leds.modes[m].rules = {};
+      }
+    });
     return draftConfig.leds;
+  }
+
+  function getModeLeds(mode) {
+    const ledsObj = ensureLedsObject();
+    const key = String(mode === 1 || mode === 2 || mode === 3 ? mode : (currentMode || 1));
+    return ledsObj.modes[key];
   }
 
   function ledColorOptions(singleColor) {
@@ -492,9 +553,9 @@
   }
 
   function refreshLiveLedIndicators() {
-    const ledsObj = ensureLedsObject();
-    const states = ledsObj.states;
-    const rulesMap = ledsObj.rules;
+    const modeLeds = getModeLeds(currentMode);
+    const states = modeLeds.states;
+    const rulesMap = modeLeds.rules;
 
     document.querySelectorAll(".live-val[data-dataref]").forEach((el) => {
       const path = el.getAttribute("data-dataref") || "";
@@ -513,9 +574,6 @@
 
       for (let i = 0; i < rules.length; i++) {
         const rule = rules[i];
-        if (rule.mode !== null && rule.mode !== undefined && Number(rule.mode) !== currentMode) {
-          continue;
-        }
         const path = (rule.dataref || "").trim();
         if (!path) continue;
         const entry = liveValues[path];
@@ -550,7 +608,7 @@
       return;
     }
 
-    const rulesMap = ensureLedsObject().rules;
+    const rulesMap = getModeLeds(currentMode).rules;
     const unique = [];
     const seen = new Set();
     ledsMeta.forEach((led) => {
@@ -615,12 +673,14 @@
     }
 
     const ledsObj = ensureLedsObject();
+    const modeLeds = getModeLeds(currentMode);
     const meta = ledsMeta.find((l) => l.key === next);
     const fallbackColor = (meta && meta.singleColor) ? "on" : "green";
-    const color = ledsObj.states[next] || fallbackColor;
+    const color = modeLeds.states[next] || fallbackColor;
     const ledBrightness = typeof ledsObj.brightness === "number" ? ledsObj.brightness : 100;
     window.xplane.identifyLed({
       led: next,
+      mode: currentMode,
       color,
       ledBrightness,
     }).catch(() => {});
@@ -628,12 +688,18 @@
 
   function renderLeds() {
     const ledsObj = ensureLedsObject();
+    const modeLeds = getModeLeds(currentMode);
     const ledBri = typeof ledsObj.brightness === "number" ? ledsObj.brightness : 100;
     document.getElementById("led-brightness").value = String(ledBri);
     document.getElementById("led-brightness-val").textContent = String(ledBri);
 
-    const states = ledsObj.states;
-    const rulesMap = ledsObj.rules;
+    const heading = document.getElementById("led-mode-heading");
+    if (heading) {
+      heading.textContent = "LED Settings — Mode " + currentMode;
+    }
+
+    const states = modeLeds.states;
+    const rulesMap = modeLeds.rules;
     const grid = document.getElementById("led-grid");
     grid.innerHTML = "";
 
@@ -678,7 +744,7 @@
       sel.value = currentVal;
 
       sel.addEventListener("change", () => {
-        ensureLedsObject().states[led.key] = sel.value;
+        getModeLeds(currentMode).states[led.key] = sel.value;
         markDirty(true);
         scheduleHardwarePreview();
         refreshLiveLedIndicators();
@@ -710,7 +776,6 @@
               op: "==",
               value: 1,
               color: led.singleColor ? "on" : "green",
-              mode: null,
               blink: false,
             }];
             markDirty(true);
@@ -747,7 +812,6 @@
           const thead = document.createElement("thead");
           thead.innerHTML =
             "<tr>" +
-            "<th class='col-rule-mode'>Mode</th>" +
             "<th class='col-rule-dr'>DataRef</th>" +
             "<th class='col-rule-live'>Live Value</th>" +
             "<th class='col-rule-op'>Op</th>" +
@@ -764,25 +828,6 @@
             tr.className = "rule-row";
             tr.setAttribute("data-led", led.key);
             tr.setAttribute("data-rule-idx", String(idx));
-
-            // Mode
-            const tdMode = document.createElement("td");
-            const selMode = document.createElement("select");
-            [["", "Any"], ["1", "Mode 1"], ["2", "Mode 2"], ["3", "Mode 3"]].forEach(([v, txt]) => {
-              const opt = document.createElement("option");
-              opt.value = v;
-              opt.textContent = txt;
-              selMode.appendChild(opt);
-            });
-            selMode.value = (rule.mode === 1 || rule.mode === 2 || rule.mode === 3)
-              ? String(rule.mode) : "";
-            selMode.addEventListener("change", () => {
-              rule.mode = selMode.value === "" ? null : Number(selMode.value);
-              markDirty(true);
-              refreshLiveLedIndicators();
-            });
-            tdMode.appendChild(selMode);
-            tr.appendChild(tdMode);
 
             // DataRef + Live Value span
             const tdDr = document.createElement("td");
@@ -968,7 +1013,6 @@
             op: "==",
             value: 1,
             color: led.singleColor ? "on" : "green",
-            mode: null,
             blink: false,
           });
           markDirty(true);
@@ -999,9 +1043,10 @@
     if (previewTimer) clearTimeout(previewTimer);
     previewTimer = setTimeout(() => {
       window.xplane.previewHardware({
+        mode: currentMode,
         mfdBrightness: draftConfig.mfd ? draftConfig.mfd.brightness : 100,
         ledBrightness: draftConfig.leds ? draftConfig.leds.brightness : 100,
-        leds: draftConfig.leds ? draftConfig.leds.states : {},
+        leds: getModeLeds(currentMode).states,
         globalSettings: draftGlobal,
       }).catch(() => {});
     }, 50);
@@ -1246,9 +1291,14 @@
       // Button
       const tdBtn = document.createElement("td");
       const selBtn = document.createElement("select");
-      const rowOptions = mappableButtons.some((b) => b.id === row.button)
-        ? mappableButtons
-        : [...mappableButtons, ...(buttonsMeta.filter((b) => b.id === row.button))];
+      let rowOptions = mappableButtons;
+      if (!mappableButtons.some((b) => b.id === row.button)) {
+        const existingMeta = buttonsMeta.find((b) => b.id === row.button);
+        rowOptions = [
+          ...mappableButtons,
+          existingMeta || { id: row.button, name: "Button " + row.button },
+        ];
+      }
       rowOptions.forEach((b) => {
         const opt = document.createElement("option");
         opt.value = String(b.id);
@@ -1462,6 +1512,10 @@
     if (isConfirmDialogOpen()) {
       return;
     }
+    if (hasBridge() && !initialStateLoaded) {
+      loadInitialState();
+      return;
+    }
     if (activeTab === "leds") {
       if (!evt.pressed) {
         return;
@@ -1664,8 +1718,71 @@
     return { ok: true };
   }
 
+  function applyInitialState(state) {
+    if (!state || typeof state !== "object") {
+      return;
+    }
+    if (Array.isArray(state.buttons)) buttonsMeta = state.buttons;
+    if (Array.isArray(state.leds)) ledsMeta = state.leds;
+    if (Array.isArray(state.savedAircraft)) savedAircraft = state.savedAircraft;
+    if (typeof state.version === "string" && state.version) {
+      const versionEl = document.getElementById("about-version");
+      if (versionEl) {
+        versionEl.textContent = "v" + state.version;
+        versionEl.classList.remove("hidden");
+      }
+    }
+
+    if (initialStateLoaded && (isAircraftDirty || isGlobalDirty)) {
+      applyStatus(state);
+      renderCopyFromOptions();
+      renderLeds();
+      renderMappingsTable();
+      return;
+    }
+
+    initialStateLoaded = true;
+    if (state.aircraftConfig) draftConfig = state.aircraftConfig;
+    if (state.globalSettings) draftGlobal = state.globalSettings;
+    highlightedIndex = -1;
+    applyStatus(state);
+    renderAll(false);
+    const stats = state.catalogStats || {};
+    setStatusText(
+      "Ready — " + (stats.commands || 0) + " commands, " + (stats.dataRefs || 0) + " datarefs indexed"
+    );
+  }
+
+  async function loadInitialState() {
+    if (!hasBridge() || initialStateInFlight) {
+      return false;
+    }
+    initialStateInFlight = true;
+    try {
+      const state = await window.xplane.getInitialState({});
+      if (state) {
+        applyInitialState(state);
+        return true;
+      }
+      return false;
+    } catch (err) {
+      updateOfflineModeControl();
+      setStatusText("Bridge initialization error: " + String(err), true);
+      return false;
+    } finally {
+      initialStateInFlight = false;
+    }
+  }
+
   window.x52OnEvent = function (evt) {
     if (!evt) return;
+    if (evt.type === "initialState") {
+      applyInitialState(evt);
+      return;
+    }
+    if (!initialStateLoaded && hasBridge()) {
+      loadInitialState();
+    }
     if (evt.type === "status") {
       applyStatus(evt);
     } else if (evt.type === "button") {
@@ -1732,18 +1849,15 @@
         return;
       }
       currentMode = Number(e.target.value) || 1;
-      const modeBadge = document.getElementById("mode-badge");
-      if (modeBadge) {
-        modeBadge.textContent = "Mode " + currentMode;
-      }
-      hideAutocomplete();
-      renderMappingsTable();
-      if (activeTab === "leds") {
-        refreshLiveLedIndicators();
-      }
+      updateOfflineModeControl();
+      onModeChanged();
     });
 
     document.getElementById("btn-add-row").addEventListener("click", () => {
+      if (hasBridge() && !initialStateLoaded) {
+        loadInitialState();
+        return;
+      }
       if (!draftConfig.mappings) draftConfig.mappings = [];
       const firstBtn = buttonsMeta.find(isMappableButton);
       draftConfig.mappings.push({
@@ -1941,11 +2055,8 @@
           if (typeof validation.mode === "number" && validation.mode !== currentMode) {
             if (!isControllerConnected) {
               currentMode = validation.mode;
-              const modeBadge = document.getElementById("mode-badge");
-              if (modeBadge) {
-                modeBadge.textContent = "Mode " + currentMode;
-              }
               updateOfflineModeControl();
+              renderLeds();
             } else {
               msg += " Switch the controller to Mode " + validation.mode + " to fix it.";
             }
@@ -2044,40 +2155,19 @@
 
   async function init() {
     wireControls();
-    if (!hasBridge()) {
-      updateOfflineModeControl();
-      renderAll(false);
-      setStatusText("Standalone preview mode (no X-Plane host bridge)");
+    if (hasBridge()) {
+      await loadInitialState();
       return;
     }
 
-    try {
-      const state = await window.xplane.getInitialState({});
-      if (state) {
-        initialStateLoaded = true;
-        if (Array.isArray(state.buttons)) buttonsMeta = state.buttons;
-        if (Array.isArray(state.leds)) ledsMeta = state.leds;
-        if (Array.isArray(state.savedAircraft)) savedAircraft = state.savedAircraft;
-        if (state.aircraftConfig) draftConfig = state.aircraftConfig;
-        if (state.globalSettings) draftGlobal = state.globalSettings;
-        if (typeof state.version === "string" && state.version) {
-          const versionEl = document.getElementById("about-version");
-          if (versionEl) {
-            versionEl.textContent = "v" + state.version;
-            versionEl.classList.remove("hidden");
-          }
-        }
-        applyStatus(state);
-        renderAll(false);
-        const stats = state.catalogStats || {};
-        setStatusText(
-          "Ready — " + (stats.commands || 0) + " commands, " + (stats.dataRefs || 0) + " datarefs indexed"
-        );
+    updateOfflineModeControl();
+    renderAll(false);
+    setStatusText("Standalone preview mode (no X-Plane host bridge)");
+    window.addEventListener("load", () => {
+      if (!initialStateLoaded && hasBridge()) {
+        loadInitialState();
       }
-    } catch (err) {
-      updateOfflineModeControl();
-      setStatusText("Bridge initialization error: " + String(err), true);
-    }
+    }, { once: true });
   }
 
   init();

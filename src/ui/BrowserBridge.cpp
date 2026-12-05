@@ -79,9 +79,9 @@ BrowserBridge::BrowserBridge(IX52Device& device,
       m_globalSettings(globalSettings),
       m_mouseController(mouseController) {}
 
-std::string BrowserBridge::HandleGetInitialState() const {
+nlohmann::json BrowserBridge::BuildInitialStatePayloadJson() const {
     const auto& cfg = m_engine.ActiveAircraftConfig();
-    nlohmann::json payload = {
+    return nlohmann::json{
         {"connected", m_device.IsConnected()},
         {"connectionError", m_device.ConnectionError()},
         {"mode", m_device.CurrentMode()},
@@ -98,7 +98,10 @@ std::string BrowserBridge::HandleGetInitialState() const {
             {"dataRefs", m_catalog.DataRefCount()},
         }},
     };
-    return payload.dump();
+}
+
+std::string BrowserBridge::HandleGetInitialState() const {
+    return BuildInitialStatePayloadJson().dump();
 }
 
 std::string BrowserBridge::HandleSearchCommands(std::string_view jsonStr) const {
@@ -209,8 +212,9 @@ std::string BrowserBridge::HandleIdentifyLed(std::string_view jsonStr) {
         return nlohmann::json{{"ok", true}}.dump();
     }
 
+    const int mode = std::clamp(req.value("mode", m_device.CurrentMode()), 1, kModeCount);
     const auto& activeCfg = m_engine.ActiveAircraftConfig();
-    X52LedColor color = activeCfg.leds[static_cast<std::size_t>(ledId)];
+    X52LedColor color = activeCfg.LedMode(mode).states[static_cast<std::size_t>(ledId)];
     if (req.contains("color") && req["color"].is_string()) {
         X52LedColor parsedColor{};
         if (ParseLedColorName(req["color"].get<std::string>(), parsedColor)) {
@@ -240,21 +244,23 @@ std::string BrowserBridge::HandlePreviewHardware(std::string_view jsonStr) {
         previewCfg.ledBrightness = static_cast<uint8_t>(
             std::clamp(req["ledBrightness"].get<int>(), 0, static_cast<int>(kMaxBrightness)));
     }
+    const int previewMode = std::clamp(req.value("mode", m_device.CurrentMode()), 1, kModeCount);
     if (req.contains("leds") && req["leds"].is_object()) {
         const auto& ledsObj = req["leds"];
+        auto& modeStates = previewCfg.LedMode(previewMode).states;
         for (std::size_t i = 0; i < kLedCount; ++i) {
             const auto ledId = static_cast<X52LedId>(i);
             const std::string key(LedKeyName(ledId));
             if (ledsObj.contains(key) && ledsObj[key].is_string()) {
                 X52LedColor color{};
                 if (ParseLedColorName(ledsObj[key].get<std::string>(), color)) {
-                    previewCfg.leds[i] = color;
+                    modeStates[i] = color;
                 }
             }
         }
     }
 
-    m_presenter.ApplyAircraftLighting(previewCfg);
+    m_presenter.ApplyAircraftLighting(previewCfg, previewMode);
 
     if (const auto idLed = m_ledController.IdentifiedLed(); idLed.has_value()) {
         if (previewCfg.ledBrightness == 0) {
@@ -262,7 +268,7 @@ std::string BrowserBridge::HandlePreviewHardware(std::string_view jsonStr) {
         } else {
             m_ledController.SetIdentifyLed(
                 *idLed,
-                previewCfg.leds[static_cast<std::size_t>(*idLed)],
+                previewCfg.LedMode(previewMode).states[static_cast<std::size_t>(*idLed)],
                 previewCfg.ledBrightness);
         }
     }
@@ -394,6 +400,12 @@ std::string BrowserBridge::BuildStatusEventJson() const {
         {"aircraftName", cfg.aircraftName},
         {"aircraftRelativePath", cfg.aircraftRelativePath},
     };
+    return payload.dump();
+}
+
+std::string BrowserBridge::BuildInitialStateEventJson() const {
+    nlohmann::json payload = BuildInitialStatePayloadJson();
+    payload["type"] = "initialState";
     return payload.dump();
 }
 

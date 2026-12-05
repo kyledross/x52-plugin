@@ -223,15 +223,24 @@ TEST_F(BrowserBridgeTest, ReadsLiveDataRefsAndSavesLedRules) {
     EXPECT_FALSE(readRes["values"]["sim/nonexistent/dataref"]["found"].get<bool>());
 
     nlohmann::json cfgJson = activeCfg.ToJson();
-    cfgJson["leds"]["states"]["fire_a"] = "red";
-    cfgJson["leds"]["rules"]["fire_a"] = nlohmann::json::array({
+    cfgJson["leds"]["modes"]["1"]["states"]["fire_a"] = "red";
+    cfgJson["leds"]["modes"]["1"]["rules"]["fire_a"] = nlohmann::json::array({
         {
             {"dataref", "sim/cockpit2/autopilot/servos_on"},
             {"op", ">="},
             {"value", 1},
             {"color", "green"},
-            {"mode", nullptr},
             {"blink", false},
+        },
+    });
+    cfgJson["leds"]["modes"]["3"]["states"]["fire_a"] = "amber";
+    cfgJson["leds"]["modes"]["3"]["rules"]["fire_a"] = nlohmann::json::array({
+        {
+            {"dataref", "sim/flightmodel2/gear/deploy_ratio[0]"},
+            {"op", ">"},
+            {"value", 0.5},
+            {"color", "red"},
+            {"blink", true},
         },
     });
 
@@ -240,7 +249,10 @@ TEST_F(BrowserBridgeTest, ReadsLiveDataRefsAndSavesLedRules) {
     const auto saveRes = nlohmann::json::parse(bridge.HandleSaveConfig(
         nlohmann::json{{"aircraftConfig", cfgJson}}.dump()));
     EXPECT_TRUE(saveRes["ok"].get<bool>());
-    ASSERT_EQ(engine.ActiveAircraftConfig().ledRules[static_cast<std::size_t>(X52LedId::FireA)].size(), 1u);
+    ASSERT_EQ(engine.ActiveAircraftConfig().LedMode(1).rules[static_cast<std::size_t>(X52LedId::FireA)].size(), 1u);
+    EXPECT_EQ(engine.ActiveAircraftConfig().LedMode(3).states[static_cast<std::size_t>(X52LedId::FireA)],
+              X52LedColor::Amber);
+    ASSERT_EQ(engine.ActiveAircraftConfig().LedMode(3).rules[static_cast<std::size_t>(X52LedId::FireA)].size(), 1u);
 }
 
 TEST_F(BrowserBridgeTest, IdentifiesLedThroughPreviewAndClearsOnDiscard) {
@@ -254,7 +266,8 @@ TEST_F(BrowserBridgeTest, IdentifiesLedThroughPreviewAndClearsOnDiscard) {
     aircraft::GlobalSettings globalSettings = repo.LoadGlobalSettings();
     auto activeCfg = repo.LoadOrCreateAircraft("Aircraft/Active.acf", "Active Plane");
     activeCfg.ledBrightness = 80;
-    activeCfg.leds[static_cast<std::size_t>(X52LedId::FireD)] = X52LedColor::Green;
+    activeCfg.LedMode(1).states[static_cast<std::size_t>(X52LedId::FireD)] = X52LedColor::Green;
+    activeCfg.LedMode(2).states[static_cast<std::size_t>(X52LedId::FireD)] = X52LedColor::Red;
 
     engine::MappingEngine engine(xp);
     engine.SetAircraftConfig(activeCfg);
@@ -283,6 +296,7 @@ TEST_F(BrowserBridgeTest, IdentifiesLedThroughPreviewAndClearsOnDiscard) {
     EXPECT_CALL(dev, SetLedColor(_, _)).Times(AnyNumber());
     EXPECT_CALL(dev, SetLedColor(X52LedId::FireD, X52LedColor::Red)).Times(AtLeast(1));
     bridge.HandlePreviewHardware(R"({
+        "mode": 2,
         "ledBrightness": 60,
         "leds": { "fire_d": "red" }
     })");
@@ -290,7 +304,16 @@ TEST_F(BrowserBridgeTest, IdentifiesLedThroughPreviewAndClearsOnDiscard) {
     EXPECT_EQ(*ledController.IdentifiedLed(), X52LedId::FireD);
     ::testing::Mock::VerifyAndClearExpectations(&dev);
 
-    // Discard clears identify and restores saved state
+    // Identifying in an explicit mode falls back to that mode's saved default color
+    EXPECT_CALL(dev, SetLedColor(X52LedId::FireD, X52LedColor::Red)).Times(1);
+    bridge.HandleIdentifyLed(R"({
+        "led": "fire_d",
+        "mode": 2,
+        "ledBrightness": 80
+    })");
+    ::testing::Mock::VerifyAndClearExpectations(&dev);
+
+    // Discard clears identify and restores saved state for current controller mode (Mode 1 -> Green)
     EXPECT_CALL(dev, SetMfdBrightness(_)).Times(AnyNumber());
     EXPECT_CALL(dev, SetLedBrightness(80)).Times(AtLeast(1));
     EXPECT_CALL(dev, SetLedColor(_, _)).Times(AnyNumber());
@@ -638,6 +661,70 @@ TEST_F(BrowserBridgeTest, SaveGlobalOnlyPreservesAircraftAndRejectsMismatchedAir
     EXPECT_FALSE(otherAircraftRes["ok"].get<bool>());
     EXPECT_EQ(engine.ActiveAircraftConfig().mappings.size(), 1u);
     EXPECT_EQ(repo.LoadOrCreateAircraft("Aircraft/SR22/SR22.acf", "Cirrus SR22").mappings.size(), 1u);
+}
+
+TEST_F(BrowserBridgeTest, BuildInitialStateEventIncludesFullStateAndButtonMetadata) {
+    NiceMock<x52::testing::MockX52Device> dev;
+    NiceMock<x52::testing::MockVirtualMouse> mouse;
+    NiceMock<x52::testing::MockXPlaneApi> xp;
+
+    ON_CALL(dev, IsConnected()).WillByDefault(Return(true));
+    ON_CALL(dev, CurrentMode()).WillByDefault(Return(2));
+    ON_CALL(dev, IsPinkyShifted()).WillByDefault(Return(true));
+    ON_CALL(mouse, IsOpen()).WillByDefault(Return(true));
+    ON_CALL(mouse, LastError()).WillByDefault(Return(std::string{}));
+
+    aircraft::ConfigRepository repo(m_tempDir);
+    aircraft::GlobalSettings globalSettings = repo.LoadGlobalSettings();
+    auto activeCfg = repo.LoadOrCreateAircraft("Aircraft/SR22/SR22.acf", "Cirrus SR-22");
+    activeCfg.mappings.push_back(aircraft::ButtonMapping{
+        .button = 36,
+        .mode = 1,
+        .shifted = false,
+        .description = "Mixture rich",
+        .type = aircraft::MappingBehavior::AdjustDataRef,
+        .target = "sim/cockpit2/engine/actuators/mixture_ratio_all",
+        .value = 0.05,
+        .min = 0.0,
+        .max = 1.0,
+    });
+    ASSERT_TRUE(repo.SaveAircraft(activeCfg));
+
+    engine::MappingEngine engine(xp);
+    engine.SetAircraftConfig(activeCfg);
+    engine.SetGlobalSettings(globalSettings);
+    engine::MfdPresenter presenter(dev);
+    engine::LedController ledController(dev, xp);
+    ledController.SetConfig(activeCfg);
+    engine::MouseController mouseController(dev, mouse);
+    mouseController.SetSettings(globalSettings.mouse);
+    catalog::SimulatorCatalog catalog;
+
+    BrowserBridge bridge(
+        dev, repo, engine, presenter, ledController, catalog, xp, globalSettings, &mouseController);
+
+    const auto evt = nlohmann::json::parse(bridge.BuildInitialStateEventJson());
+    EXPECT_EQ(evt["type"], "initialState");
+    EXPECT_TRUE(evt["connected"].get<bool>());
+    EXPECT_EQ(evt["mode"].get<int>(), 2);
+    EXPECT_TRUE(evt["shifted"].get<bool>());
+    EXPECT_EQ(evt["version"], "0.3.0");
+    EXPECT_EQ(evt["aircraftConfig"]["aircraft_relative_path"], "Aircraft/SR22/SR22.acf");
+    EXPECT_EQ(evt["aircraftConfig"]["aircraft_name"], "Cirrus SR-22");
+    ASSERT_EQ(evt["aircraftConfig"]["mappings"].size(), 1u);
+    EXPECT_EQ(evt["aircraftConfig"]["mappings"][0]["button"].get<int>(), 36);
+    EXPECT_TRUE(evt["globalSettings"].is_object());
+    EXPECT_TRUE(evt["mouseStatus"]["available"].get<bool>());
+    EXPECT_EQ(evt["savedAircraft"].size(), 1u);
+    ASSERT_EQ(evt["buttons"].size(), static_cast<std::size_t>(kButtonCount));
+    for (int id : {16, 17, 18, 36, 37}) {
+        const auto& entry = evt["buttons"][static_cast<std::size_t>(id)];
+        EXPECT_EQ(entry["id"].get<int>(), id);
+        EXPECT_FALSE(entry["name"].get<std::string>().empty());
+    }
+    EXPECT_EQ(evt["leds"].size(), kLedCount);
+    EXPECT_TRUE(evt["catalogStats"].contains("commands"));
+    EXPECT_TRUE(evt["catalogStats"].contains("dataRefs"));
 }
 
 } // namespace

@@ -62,8 +62,8 @@ private:
 
     uint8_t m_mfdBrightness = 100;
     uint8_t m_ledBrightness = 100;
-    std::array<X52LedColor, kLedCount> m_defaultLeds = aircraft::AircraftConfig::DefaultLedColors();
-    std::array<std::vector<aircraft::LedRule>, kLedCount> m_rules{};
+    std::array<aircraft::ModeLedConfig, kModeCount> m_ledModes =
+        aircraft::AircraftConfig::DefaultLedModes();
     std::unordered_map<std::string, CachedDataRef> m_dataRefCache;
 
     float m_evalAccumSec = 0.0f;

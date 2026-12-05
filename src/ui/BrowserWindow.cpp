@@ -230,7 +230,7 @@ void BrowserWindow::OnBrowserLoadFinished(XPLMWindowID /*inWindow*/,
     msg += (inURL ? inURL : "(null)");
     msg += "\n";
     XPLMDebugString(msg.c_str());
-    self->NotifyStatusChanged();
+    self->InjectJsonCall("x52OnEvent", self->m_bridge.BuildInitialStateEventJson());
 }
 
 void BrowserWindow::OnBrowserLoadError(XPLMWindowID /*inWindow*/,

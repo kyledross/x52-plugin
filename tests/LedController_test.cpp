@@ -36,8 +36,8 @@ TEST(LedControllerTest, AppliesDefaultStaticLightingWhenNoRulesConfigured) {
     aircraft::AircraftConfig cfg;
     cfg.mfdBrightness = 42;
     cfg.ledBrightness = 77;
-    cfg.leds[static_cast<std::size_t>(X52LedId::Fire)] = X52LedColor::Off;
-    cfg.leds[static_cast<std::size_t>(X52LedId::FireA)] = X52LedColor::Amber;
+    cfg.LedMode(1).states[static_cast<std::size_t>(X52LedId::Fire)] = X52LedColor::Off;
+    cfg.LedMode(1).states[static_cast<std::size_t>(X52LedId::FireA)] = X52LedColor::Amber;
 
     EXPECT_CALL(dev, SetMfdBrightness(42)).Times(1);
     EXPECT_CALL(dev, SetLedBrightness(77)).Times(1);
@@ -70,14 +70,13 @@ TEST(LedControllerTest, EvaluatesOrderedRulesAndFallsBackToDefault) {
     ON_CALL(xp, GetDatai(&fdDr)).WillByDefault([&](void*) { return fdVal; });
 
     aircraft::AircraftConfig cfg;
-    cfg.leds[static_cast<std::size_t>(X52LedId::FireA)] = X52LedColor::Red;
-    cfg.ledRules[static_cast<std::size_t>(X52LedId::FireA)] = {
+    cfg.LedMode(1).states[static_cast<std::size_t>(X52LedId::FireA)] = X52LedColor::Red;
+    cfg.LedMode(1).rules[static_cast<std::size_t>(X52LedId::FireA)] = {
         aircraft::LedRule{
             .dataref = "sim/cockpit2/autopilot/servos_on",
             .op = aircraft::LedCompareOp::Ge,
             .value = 1.0,
             .color = X52LedColor::Green,
-            .mode = std::nullopt,
             .blink = false,
         },
         aircraft::LedRule{
@@ -85,7 +84,6 @@ TEST(LedControllerTest, EvaluatesOrderedRulesAndFallsBackToDefault) {
             .op = aircraft::LedCompareOp::Eq,
             .value = 1.0,
             .color = X52LedColor::Amber,
-            .mode = std::nullopt,
             .blink = false,
         },
     };
@@ -132,17 +130,17 @@ TEST(LedControllerTest, SupportsArrayDataRefsAndAllOperators) {
     ON_CALL(xp, GetDataiArray(&intArrDr, 2)).WillByDefault([&](void*, int) { return intArrVal; });
 
     aircraft::AircraftConfig cfg;
-    cfg.leds[static_cast<std::size_t>(X52LedId::T1T2)] = X52LedColor::Off;
-    cfg.ledRules[static_cast<std::size_t>(X52LedId::T1T2)] = {
-        {.dataref = "sim/flightmodel2/gear/deploy_ratio[0]", .op = aircraft::LedCompareOp::Ge, .value = 0.99, .color = X52LedColor::Green, .mode = std::nullopt, .blink = false},
-        {.dataref = "sim/flightmodel2/gear/deploy_ratio[0]", .op = aircraft::LedCompareOp::Gt, .value = 0.01, .color = X52LedColor::Amber, .mode = std::nullopt, .blink = false},
+    cfg.LedMode(1).states[static_cast<std::size_t>(X52LedId::T1T2)] = X52LedColor::Off;
+    cfg.LedMode(1).rules[static_cast<std::size_t>(X52LedId::T1T2)] = {
+        {.dataref = "sim/flightmodel2/gear/deploy_ratio[0]", .op = aircraft::LedCompareOp::Ge, .value = 0.99, .color = X52LedColor::Green, .blink = false},
+        {.dataref = "sim/flightmodel2/gear/deploy_ratio[0]", .op = aircraft::LedCompareOp::Gt, .value = 0.01, .color = X52LedColor::Amber, .blink = false},
     };
 
-    cfg.leds[static_cast<std::size_t>(X52LedId::FireB)] = X52LedColor::Off;
-    cfg.ledRules[static_cast<std::size_t>(X52LedId::FireB)] = {
-        {.dataref = "sim/test/int_arr[2]", .op = aircraft::LedCompareOp::Lt, .value = 2.0, .color = X52LedColor::Red, .mode = std::nullopt, .blink = false},
-        {.dataref = "sim/test/int_arr[2]", .op = aircraft::LedCompareOp::Le, .value = 3.0, .color = X52LedColor::Amber, .mode = std::nullopt, .blink = false},
-        {.dataref = "sim/test/int_arr[2]", .op = aircraft::LedCompareOp::Ne, .value = 5.0, .color = X52LedColor::Green, .mode = std::nullopt, .blink = false},
+    cfg.LedMode(1).states[static_cast<std::size_t>(X52LedId::FireB)] = X52LedColor::Off;
+    cfg.LedMode(1).rules[static_cast<std::size_t>(X52LedId::FireB)] = {
+        {.dataref = "sim/test/int_arr[2]", .op = aircraft::LedCompareOp::Lt, .value = 2.0, .color = X52LedColor::Red, .blink = false},
+        {.dataref = "sim/test/int_arr[2]", .op = aircraft::LedCompareOp::Le, .value = 3.0, .color = X52LedColor::Amber, .blink = false},
+        {.dataref = "sim/test/int_arr[2]", .op = aircraft::LedCompareOp::Ne, .value = 5.0, .color = X52LedColor::Green, .blink = false},
     };
 
     LedController ctrl(dev, xp);
@@ -172,25 +170,35 @@ TEST(LedControllerTest, FiltersRulesByModeAndEvaluatesImmediatelyOnModeChange) {
     ON_CALL(xp, GetDatai(&dr)).WillByDefault(Return(1));
 
     aircraft::AircraftConfig cfg;
-    cfg.leds[static_cast<std::size_t>(X52LedId::FireD)] = X52LedColor::Off;
-    cfg.ledRules[static_cast<std::size_t>(X52LedId::FireD)] = {
-        {.dataref = "sim/test/flag", .op = aircraft::LedCompareOp::Eq, .value = 1.0, .color = X52LedColor::Red, .mode = 2, .blink = false},
-        {.dataref = "sim/test/flag", .op = aircraft::LedCompareOp::Eq, .value = 1.0, .color = X52LedColor::Green, .mode = std::nullopt, .blink = false},
+    cfg.LedMode(1).states[static_cast<std::size_t>(X52LedId::FireD)] = X52LedColor::Off;
+    cfg.LedMode(1).rules[static_cast<std::size_t>(X52LedId::FireD)] = {
+        {.dataref = "sim/test/flag", .op = aircraft::LedCompareOp::Eq, .value = 1.0, .color = X52LedColor::Green, .blink = false},
     };
+    cfg.LedMode(2).states[static_cast<std::size_t>(X52LedId::FireD)] = X52LedColor::Amber;
+    cfg.LedMode(2).rules[static_cast<std::size_t>(X52LedId::FireD)] = {
+        {.dataref = "sim/test/flag", .op = aircraft::LedCompareOp::Eq, .value = 1.0, .color = X52LedColor::Red, .blink = false},
+    };
+    cfg.LedMode(3).states[static_cast<std::size_t>(X52LedId::FireD)] = X52LedColor::Amber;
 
     LedController ctrl(dev, xp);
     ctrl.SetConfig(cfg);
 
-    // Mode 1 skips Mode-2 rule and matches Any-mode rule (Green)
+    // Mode 1 evaluates Mode-1 rule (Green)
     EXPECT_CALL(dev, SetLedColor(_, _)).Times(AnyNumber());
     EXPECT_CALL(dev, SetLedColor(X52LedId::FireD, X52LedColor::Green)).Times(1);
     ctrl.Update(0.0f, 1, true);
     ::testing::Mock::VerifyAndClearExpectations(&dev);
 
-    // Switching to Mode 2 triggers immediate evaluation even with small dt
+    // Switching to Mode 2 triggers immediate evaluation even with small dt (Mode-2 rule -> Red)
     EXPECT_CALL(dev, SetLedColor(_, _)).Times(AnyNumber());
     EXPECT_CALL(dev, SetLedColor(X52LedId::FireD, X52LedColor::Red)).Times(1);
     ctrl.Update(0.01f, 2);
+    ::testing::Mock::VerifyAndClearExpectations(&dev);
+
+    // Switching to Mode 3 triggers immediate evaluation and uses Mode-3 default color (Amber)
+    EXPECT_CALL(dev, SetLedColor(_, _)).Times(AnyNumber());
+    EXPECT_CALL(dev, SetLedColor(X52LedId::FireD, X52LedColor::Amber)).Times(1);
+    ctrl.Update(0.01f, 3);
 }
 
 TEST(LedControllerTest, HandlesSoftwareBlinkingAndIgnoresBlinkOnOffColor) {
@@ -203,13 +211,13 @@ TEST(LedControllerTest, HandlesSoftwareBlinkingAndIgnoresBlinkOnOffColor) {
     ON_CALL(xp, GetDatai(&dr)).WillByDefault(Return(1));
 
     aircraft::AircraftConfig cfg;
-    cfg.leds[static_cast<std::size_t>(X52LedId::FireE)] = X52LedColor::Green;
-    cfg.ledRules[static_cast<std::size_t>(X52LedId::FireE)] = {
-        {.dataref = "sim/test/warn", .op = aircraft::LedCompareOp::Eq, .value = 1.0, .color = X52LedColor::Red, .mode = std::nullopt, .blink = true},
+    cfg.LedMode(1).states[static_cast<std::size_t>(X52LedId::FireE)] = X52LedColor::Green;
+    cfg.LedMode(1).rules[static_cast<std::size_t>(X52LedId::FireE)] = {
+        {.dataref = "sim/test/warn", .op = aircraft::LedCompareOp::Eq, .value = 1.0, .color = X52LedColor::Red, .blink = true},
     };
-    cfg.leds[static_cast<std::size_t>(X52LedId::Throttle)] = X52LedColor::On;
-    cfg.ledRules[static_cast<std::size_t>(X52LedId::Throttle)] = {
-        {.dataref = "sim/test/warn", .op = aircraft::LedCompareOp::Eq, .value = 1.0, .color = X52LedColor::Off, .mode = std::nullopt, .blink = true},
+    cfg.LedMode(1).states[static_cast<std::size_t>(X52LedId::Throttle)] = X52LedColor::On;
+    cfg.LedMode(1).rules[static_cast<std::size_t>(X52LedId::Throttle)] = {
+        {.dataref = "sim/test/warn", .op = aircraft::LedCompareOp::Eq, .value = 1.0, .color = X52LedColor::Off, .blink = true},
     };
 
     LedController ctrl(dev, xp);
@@ -248,9 +256,9 @@ TEST(LedControllerTest, CachesResolvedDataRefsAndRetriesUnresolvedHandles) {
     ON_CALL(xp, GetDatai(&customDr)).WillByDefault(Return(1));
 
     aircraft::AircraftConfig cfg;
-    cfg.leds[static_cast<std::size_t>(X52LedId::FireA)] = X52LedColor::Red;
-    cfg.ledRules[static_cast<std::size_t>(X52LedId::FireA)] = {
-        {.dataref = "custom/late/dataref", .op = aircraft::LedCompareOp::Eq, .value = 1.0, .color = X52LedColor::Green, .mode = std::nullopt, .blink = false},
+    cfg.LedMode(1).states[static_cast<std::size_t>(X52LedId::FireA)] = X52LedColor::Red;
+    cfg.LedMode(1).rules[static_cast<std::size_t>(X52LedId::FireA)] = {
+        {.dataref = "custom/late/dataref", .op = aircraft::LedCompareOp::Eq, .value = 1.0, .color = X52LedColor::Green, .blink = false},
     };
 
     LedController ctrl(dev, xp);

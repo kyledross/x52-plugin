@@ -96,7 +96,7 @@ nlohmann::json ButtonMapping::ToJson() const {
 ButtonMapping ButtonMapping::FromJson(const nlohmann::json& j) {
     ButtonMapping m;
     m.button = std::clamp(j.value("button", 0), 0, kButtonCount - 1);
-    m.mode = std::clamp(j.value("mode", 1), 1, 3);
+    m.mode = std::clamp(j.value("mode", 1), 1, kModeCount);
     m.shifted = j.value("shifted", false);
     m.description = j.value("description", std::string{});
     MappingBehavior parsedType = MappingBehavior::CommandOnce;
@@ -157,7 +157,6 @@ nlohmann::json LedRule::ToJson(X52LedId ledId) const {
         {"op", LedCompareOpName(op)},
         {"value", value},
         {"color", LedColorName(SanitizeLedColor(ledId, color))},
-        {"mode", mode.has_value() ? nlohmann::json(*mode) : nlohmann::json(nullptr)},
         {"blink", blink},
     };
 }
@@ -183,18 +182,11 @@ LedRule LedRule::FromJson(const nlohmann::json& j, X52LedId ledId) {
     }
     r.color = SanitizeLedColor(ledId, parsedColor);
 
-    if (j.contains("mode") && j["mode"].is_number_integer()) {
-        const int m = j["mode"].get<int>();
-        if (m >= 1 && m <= 3) {
-            r.mode = m;
-        }
-    }
-
     r.blink = j.value("blink", false);
     return r;
 }
 
-std::array<X52LedColor, kLedCount> AircraftConfig::DefaultLedColors() {
+std::array<X52LedColor, kLedCount> DefaultLedColors() {
     return {
         X52LedColor::On,    // Fire
         X52LedColor::Green, // FireA
@@ -210,6 +202,84 @@ std::array<X52LedColor, kLedCount> AircraftConfig::DefaultLedColors() {
     };
 }
 
+nlohmann::json ModeLedConfig::ToJson() const {
+    nlohmann::json ledStates = nlohmann::json::object();
+    nlohmann::json rulesObj = nlohmann::json::object();
+    for (std::size_t i = 0; i < kLedCount; ++i) {
+        const auto ledId = static_cast<X52LedId>(i);
+        const std::string key(LedKeyName(ledId));
+        ledStates[key] = LedColorName(SanitizeLedColor(ledId, states[i]));
+        if (!rules[i].empty()) {
+            nlohmann::json arr = nlohmann::json::array();
+            for (const auto& rule : rules[i]) {
+                arr.push_back(rule.ToJson(ledId));
+            }
+            rulesObj[key] = std::move(arr);
+        }
+    }
+
+    nlohmann::json out = {
+        {"states", std::move(ledStates)},
+    };
+    if (!rulesObj.empty()) {
+        out["rules"] = std::move(rulesObj);
+    }
+    return out;
+}
+
+ModeLedConfig ModeLedConfig::FromJson(const nlohmann::json& j) {
+    ModeLedConfig modeCfg;
+    if (j.contains("states") && j["states"].is_object()) {
+        const auto& statesObj = j["states"];
+        for (std::size_t i = 0; i < kLedCount; ++i) {
+            const auto ledId = static_cast<X52LedId>(i);
+            const std::string key(LedKeyName(ledId));
+            if (statesObj.contains(key) && statesObj[key].is_string()) {
+                X52LedColor color = modeCfg.states[i];
+                if (ParseLedColorName(statesObj[key].get<std::string>(), color)) {
+                    modeCfg.states[i] = SanitizeLedColor(ledId, color);
+                }
+            }
+        }
+    }
+
+    if (j.contains("rules") && j["rules"].is_object()) {
+        const auto& rulesObj = j["rules"];
+        for (std::size_t i = 0; i < kLedCount; ++i) {
+            const auto ledId = static_cast<X52LedId>(i);
+            const std::string key(LedKeyName(ledId));
+            if (rulesObj.contains(key) && rulesObj[key].is_array()) {
+                for (const auto& item : rulesObj[key]) {
+                    if (item.is_object()) {
+                        modeCfg.rules[i].push_back(LedRule::FromJson(item, ledId));
+                    }
+                }
+            }
+        }
+    }
+    return modeCfg;
+}
+
+std::array<X52LedColor, kLedCount> AircraftConfig::DefaultLedColors() {
+    return x52::aircraft::DefaultLedColors();
+}
+
+std::array<ModeLedConfig, kModeCount> AircraftConfig::DefaultLedModes() {
+    return {};
+}
+
+std::size_t AircraftConfig::ModeIndex(int mode) {
+    return static_cast<std::size_t>(std::clamp(mode, 1, kModeCount) - 1);
+}
+
+ModeLedConfig& AircraftConfig::LedMode(int mode) {
+    return ledModes[ModeIndex(mode)];
+}
+
+const ModeLedConfig& AircraftConfig::LedMode(int mode) const {
+    return ledModes[ModeIndex(mode)];
+}
+
 const ButtonMapping* AircraftConfig::FindMapping(int button, int mode, bool shifted) const {
     for (const auto& entry : mappings) {
         if (entry.button == button && entry.mode == mode && entry.shifted == shifted) {
@@ -220,19 +290,9 @@ const ButtonMapping* AircraftConfig::FindMapping(int button, int mode, bool shif
 }
 
 nlohmann::json AircraftConfig::ToJson() const {
-    nlohmann::json ledStates = nlohmann::json::object();
-    nlohmann::json rulesObj = nlohmann::json::object();
-    for (std::size_t i = 0; i < kLedCount; ++i) {
-        const auto ledId = static_cast<X52LedId>(i);
-        const std::string key(LedKeyName(ledId));
-        ledStates[key] = LedColorName(SanitizeLedColor(ledId, leds[i]));
-        if (!ledRules[i].empty()) {
-            nlohmann::json arr = nlohmann::json::array();
-            for (const auto& rule : ledRules[i]) {
-                arr.push_back(rule.ToJson(ledId));
-            }
-            rulesObj[key] = std::move(arr);
-        }
+    nlohmann::json modesJson = nlohmann::json::object();
+    for (int mode = 1; mode <= kModeCount; ++mode) {
+        modesJson[std::to_string(mode)] = LedMode(mode).ToJson();
     }
 
     nlohmann::json mappingList = nlohmann::json::array();
@@ -242,11 +302,8 @@ nlohmann::json AircraftConfig::ToJson() const {
 
     nlohmann::json ledsJson = {
         {"brightness", ledBrightness},
-        {"states", ledStates},
+        {"modes", std::move(modesJson)},
     };
-    if (!rulesObj.empty()) {
-        ledsJson["rules"] = std::move(rulesObj);
-    }
 
     return nlohmann::json{
         {"schema_version", schemaVersion},
@@ -274,27 +331,51 @@ AircraftConfig AircraftConfig::FromJson(const nlohmann::json& j) {
         const int bri = ledsObj.value("brightness", 100);
         cfg.ledBrightness = static_cast<uint8_t>(std::clamp(bri, 0, static_cast<int>(kMaxBrightness)));
 
-        if (ledsObj.contains("states") && ledsObj["states"].is_object()) {
-            for (std::size_t i = 0; i < kLedCount; ++i) {
-                const auto ledId = static_cast<X52LedId>(i);
-                const std::string key(LedKeyName(ledId));
-                if (ledsObj["states"].contains(key) && ledsObj["states"][key].is_string()) {
-                    X52LedColor color = cfg.leds[i];
-                    if (ParseLedColorName(ledsObj["states"][key].get<std::string>(), color)) {
-                        cfg.leds[i] = SanitizeLedColor(ledId, color);
-                    }
+        if (ledsObj.contains("modes") && ledsObj["modes"].is_object()) {
+            const auto& modesObj = ledsObj["modes"];
+            for (int mode = 1; mode <= kModeCount; ++mode) {
+                const std::string modeKey = std::to_string(mode);
+                if (modesObj.contains(modeKey) && modesObj[modeKey].is_object()) {
+                    cfg.LedMode(mode) = ModeLedConfig::FromJson(modesObj[modeKey]);
                 }
             }
-        }
+        } else {
+            // Legacy flat leds.states / leds.rules schema: apply states across modes
+            // and place mode-unscoped rules into Mode 1.
+            if (ledsObj.contains("states") && ledsObj["states"].is_object()) {
+                std::array<X52LedColor, kLedCount> legacyStates = DefaultLedColors();
+                for (std::size_t i = 0; i < kLedCount; ++i) {
+                    const auto ledId = static_cast<X52LedId>(i);
+                    const std::string key(LedKeyName(ledId));
+                    if (ledsObj["states"].contains(key) && ledsObj["states"][key].is_string()) {
+                        X52LedColor color = legacyStates[i];
+                        if (ParseLedColorName(ledsObj["states"][key].get<std::string>(), color)) {
+                            legacyStates[i] = SanitizeLedColor(ledId, color);
+                        }
+                    }
+                }
+                for (int mode = 1; mode <= kModeCount; ++mode) {
+                    cfg.LedMode(mode).states = legacyStates;
+                }
+            }
 
-        if (ledsObj.contains("rules") && ledsObj["rules"].is_object()) {
-            for (std::size_t i = 0; i < kLedCount; ++i) {
-                const auto ledId = static_cast<X52LedId>(i);
-                const std::string key(LedKeyName(ledId));
-                if (ledsObj["rules"].contains(key) && ledsObj["rules"][key].is_array()) {
-                    for (const auto& item : ledsObj["rules"][key]) {
-                        if (item.is_object()) {
-                            cfg.ledRules[i].push_back(LedRule::FromJson(item, ledId));
+            if (ledsObj.contains("rules") && ledsObj["rules"].is_object()) {
+                for (std::size_t i = 0; i < kLedCount; ++i) {
+                    const auto ledId = static_cast<X52LedId>(i);
+                    const std::string key(LedKeyName(ledId));
+                    if (ledsObj["rules"].contains(key) && ledsObj["rules"][key].is_array()) {
+                        for (const auto& item : ledsObj["rules"][key]) {
+                            if (!item.is_object()) {
+                                continue;
+                            }
+                            int targetMode = 1;
+                            if (item.contains("mode") && item["mode"].is_number_integer()) {
+                                const int m = item["mode"].get<int>();
+                                if (m >= 1 && m <= kModeCount) {
+                                    targetMode = m;
+                                }
+                            }
+                            cfg.LedMode(targetMode).rules[i].push_back(LedRule::FromJson(item, ledId));
                         }
                     }
                 }

@@ -57,7 +57,8 @@ TEST_F(ConfigRepositoryTest, CreatesStubAndReloadsAircraftConfig) {
 
     cfg.mfdBrightness = 77;
     cfg.ledBrightness = 55;
-    cfg.leds[static_cast<std::size_t>(X52LedId::FireA)] = X52LedColor::Amber;
+    cfg.LedMode(1).states[static_cast<std::size_t>(X52LedId::FireA)] = X52LedColor::Amber;
+    cfg.LedMode(2).states[static_cast<std::size_t>(X52LedId::FireA)] = X52LedColor::Red;
     cfg.mappings.push_back(ButtonMapping{
         .button = 8,
         .mode = 2,
@@ -85,7 +86,9 @@ TEST_F(ConfigRepositoryTest, CreatesStubAndReloadsAircraftConfig) {
     const AircraftConfig reloaded = repo.LoadOrCreateAircraft(relPath, "Cessna Skyhawk");
     EXPECT_EQ(reloaded.mfdBrightness, 77);
     EXPECT_EQ(reloaded.ledBrightness, 55);
-    EXPECT_EQ(reloaded.leds[static_cast<std::size_t>(X52LedId::FireA)], X52LedColor::Amber);
+    EXPECT_EQ(reloaded.LedMode(1).states[static_cast<std::size_t>(X52LedId::FireA)], X52LedColor::Amber);
+    EXPECT_EQ(reloaded.LedMode(2).states[static_cast<std::size_t>(X52LedId::FireA)], X52LedColor::Red);
+    EXPECT_EQ(reloaded.LedMode(3).states[static_cast<std::size_t>(X52LedId::FireA)], X52LedColor::Green);
     ASSERT_EQ(reloaded.mappings.size(), 2u);
 
     const ButtonMapping* found = reloaded.FindMapping(10, 1, false);
@@ -129,7 +132,8 @@ TEST_F(ConfigRepositoryTest, CopiesMappingsFromAnotherAircraft) {
 
     auto src = repo.LoadOrCreateAircraft(srcPath, "C172");
     src.mfdBrightness = 33;
-    src.leds[static_cast<std::size_t>(X52LedId::Clutch)] = X52LedColor::Red;
+    src.LedMode(1).states[static_cast<std::size_t>(X52LedId::Clutch)] = X52LedColor::Red;
+    src.LedMode(3).states[static_cast<std::size_t>(X52LedId::Clutch)] = X52LedColor::Amber;
     src.mappings.push_back(ButtonMapping{
         .button = 2,
         .mode = 1,
@@ -155,7 +159,8 @@ TEST_F(ConfigRepositoryTest, CopiesMappingsFromAnotherAircraft) {
 
     ASSERT_TRUE(repo.CopyMappingsFrom(srcPath, dst, true));
     EXPECT_EQ(dst.mfdBrightness, 33);
-    EXPECT_EQ(dst.leds[static_cast<std::size_t>(X52LedId::Clutch)], X52LedColor::Red);
+    EXPECT_EQ(dst.LedMode(1).states[static_cast<std::size_t>(X52LedId::Clutch)], X52LedColor::Red);
+    EXPECT_EQ(dst.LedMode(3).states[static_cast<std::size_t>(X52LedId::Clutch)], X52LedColor::Amber);
 }
 
 TEST_F(ConfigRepositoryTest, LoadsAndSavesGlobalSettings) {
@@ -208,14 +213,14 @@ TEST_F(ConfigRepositoryTest, RoundTripsLedRulesAndCopiesThemWithLighting) {
     const std::string dstPath = "Aircraft/LedDst.acf";
 
     AircraftConfig cfg = repo.LoadOrCreateAircraft(srcPath, "LED Source");
-    cfg.leds[static_cast<std::size_t>(X52LedId::FireA)] = X52LedColor::Red;
-    cfg.ledRules[static_cast<std::size_t>(X52LedId::FireA)] = {
+    cfg.LedMode(1).states[static_cast<std::size_t>(X52LedId::FireA)] = X52LedColor::Red;
+    cfg.LedMode(2).states[static_cast<std::size_t>(X52LedId::FireA)] = X52LedColor::Amber;
+    cfg.LedMode(1).rules[static_cast<std::size_t>(X52LedId::FireA)] = {
         LedRule{
             .dataref = "sim/cockpit2/autopilot/servos_on",
             .op = LedCompareOp::Ge,
             .value = 1.0,
             .color = X52LedColor::Green,
-            .mode = 1,
             .blink = false,
         },
         LedRule{
@@ -223,48 +228,143 @@ TEST_F(ConfigRepositoryTest, RoundTripsLedRulesAndCopiesThemWithLighting) {
             .op = LedCompareOp::Ne,
             .value = 0.0,
             .color = X52LedColor::Amber,
-            .mode = std::nullopt,
             .blink = true,
         },
     };
-    cfg.ledRules[static_cast<std::size_t>(X52LedId::Fire)] = {
+    cfg.LedMode(2).rules[static_cast<std::size_t>(X52LedId::FireA)] = {
+        LedRule{
+            .dataref = "sim/cockpit2/switches/landing_lights_on",
+            .op = LedCompareOp::Eq,
+            .value = 1.0,
+            .color = X52LedColor::Green,
+            .blink = false,
+        },
+    };
+    cfg.LedMode(1).rules[static_cast<std::size_t>(X52LedId::Fire)] = {
         LedRule{
             .dataref = "sim/test/armed",
             .op = LedCompareOp::Eq,
             .value = 1.0,
             .color = X52LedColor::Red, // Single-color LED must sanitize to On
-            .mode = std::nullopt,
             .blink = false,
         },
     };
     ASSERT_TRUE(repo.SaveAircraft(cfg));
 
     const AircraftConfig reloaded = repo.LoadOrCreateAircraft(srcPath, "LED Source");
-    ASSERT_EQ(reloaded.ledRules[static_cast<std::size_t>(X52LedId::FireA)].size(), 2u);
-    const auto& r0 = reloaded.ledRules[static_cast<std::size_t>(X52LedId::FireA)][0];
+    EXPECT_EQ(reloaded.LedMode(1).states[static_cast<std::size_t>(X52LedId::FireA)], X52LedColor::Red);
+    EXPECT_EQ(reloaded.LedMode(2).states[static_cast<std::size_t>(X52LedId::FireA)], X52LedColor::Amber);
+    ASSERT_EQ(reloaded.LedMode(1).rules[static_cast<std::size_t>(X52LedId::FireA)].size(), 2u);
+    const auto& r0 = reloaded.LedMode(1).rules[static_cast<std::size_t>(X52LedId::FireA)][0];
     EXPECT_EQ(r0.dataref, "sim/cockpit2/autopilot/servos_on");
     EXPECT_EQ(r0.op, LedCompareOp::Ge);
     EXPECT_DOUBLE_EQ(r0.value, 1.0);
     EXPECT_EQ(r0.color, X52LedColor::Green);
-    ASSERT_TRUE(r0.mode.has_value());
-    EXPECT_EQ(*r0.mode, 1);
     EXPECT_FALSE(r0.blink);
 
-    const auto& r1 = reloaded.ledRules[static_cast<std::size_t>(X52LedId::FireA)][1];
+    const auto& r1 = reloaded.LedMode(1).rules[static_cast<std::size_t>(X52LedId::FireA)][1];
     EXPECT_EQ(r1.op, LedCompareOp::Ne);
     EXPECT_EQ(r1.color, X52LedColor::Amber);
-    EXPECT_FALSE(r1.mode.has_value());
     EXPECT_TRUE(r1.blink);
 
-    ASSERT_EQ(reloaded.ledRules[static_cast<std::size_t>(X52LedId::Fire)].size(), 1u);
-    EXPECT_EQ(reloaded.ledRules[static_cast<std::size_t>(X52LedId::Fire)][0].color, X52LedColor::On);
+    ASSERT_EQ(reloaded.LedMode(2).rules[static_cast<std::size_t>(X52LedId::FireA)].size(), 1u);
+    EXPECT_EQ(reloaded.LedMode(2).rules[static_cast<std::size_t>(X52LedId::FireA)][0].dataref,
+              "sim/cockpit2/switches/landing_lights_on");
+    EXPECT_TRUE(reloaded.LedMode(3).rules[static_cast<std::size_t>(X52LedId::FireA)].empty());
+
+    ASSERT_EQ(reloaded.LedMode(1).rules[static_cast<std::size_t>(X52LedId::Fire)].size(), 1u);
+    EXPECT_EQ(reloaded.LedMode(1).rules[static_cast<std::size_t>(X52LedId::Fire)][0].color, X52LedColor::On);
 
     AircraftConfig dst = repo.LoadOrCreateAircraft(dstPath, "LED Dest");
     ASSERT_TRUE(repo.CopyMappingsFrom(srcPath, dst, false));
-    EXPECT_TRUE(dst.ledRules[static_cast<std::size_t>(X52LedId::FireA)].empty());
+    EXPECT_TRUE(dst.LedMode(1).rules[static_cast<std::size_t>(X52LedId::FireA)].empty());
 
     ASSERT_TRUE(repo.CopyMappingsFrom(srcPath, dst, true));
-    ASSERT_EQ(dst.ledRules[static_cast<std::size_t>(X52LedId::FireA)].size(), 2u);
+    ASSERT_EQ(dst.LedMode(1).rules[static_cast<std::size_t>(X52LedId::FireA)].size(), 2u);
+    ASSERT_EQ(dst.LedMode(2).rules[static_cast<std::size_t>(X52LedId::FireA)].size(), 1u);
+}
+
+TEST_F(ConfigRepositoryTest, MigratesLegacyLedStatesAndRulesFromJson) {
+    const nlohmann::json legacy = {
+        {"schema_version", 1},
+        {"aircraft_relative_path", "Aircraft/Legacy.acf"},
+        {"aircraft_name", "Legacy Plane"},
+        {"mfd", {{"brightness", 80}}},
+        {"leds", {
+            {"brightness", 45},
+            {"states", {
+                {"fire", "off"},
+                {"fire_a", "amber"},
+            }},
+            {"rules", {
+                {"fire_b", nlohmann::json::array({
+                    {
+                        {"dataref", "sim/test/unscoped"},
+                        {"op", "=="},
+                        {"value", 1},
+                        {"color", "green"},
+                        {"mode", nullptr},
+                        {"blink", false},
+                    },
+                    {
+                        {"dataref", "sim/test/mode2"},
+                        {"op", "=="},
+                        {"value", 1},
+                        {"color", "red"},
+                        {"mode", 2},
+                        {"blink", true},
+                    },
+                    {
+                        {"dataref", "sim/test/mode3"},
+                        {"op", "!="},
+                        {"value", 0},
+                        {"color", "amber"},
+                        {"mode", 3},
+                        {"blink", false},
+                    },
+                    {
+                        {"dataref", "sim/test/no_mode_key"},
+                        {"op", ">"},
+                        {"value", 0.5},
+                        {"color", "red"},
+                        {"blink", false},
+                    },
+                })},
+            }},
+        }},
+        {"mappings", nlohmann::json::array()},
+    };
+
+    const AircraftConfig cfg = AircraftConfig::FromJson(legacy);
+    EXPECT_EQ(cfg.ledBrightness, 45);
+    for (int mode = 1; mode <= kModeCount; ++mode) {
+        EXPECT_EQ(cfg.LedMode(mode).states[static_cast<std::size_t>(X52LedId::Fire)], X52LedColor::Off);
+        EXPECT_EQ(cfg.LedMode(mode).states[static_cast<std::size_t>(X52LedId::FireA)], X52LedColor::Amber);
+    }
+
+    const auto& m1Rules = cfg.LedMode(1).rules[static_cast<std::size_t>(X52LedId::FireB)];
+    ASSERT_EQ(m1Rules.size(), 2u);
+    EXPECT_EQ(m1Rules[0].dataref, "sim/test/unscoped");
+    EXPECT_EQ(m1Rules[1].dataref, "sim/test/no_mode_key");
+
+    const auto& m2Rules = cfg.LedMode(2).rules[static_cast<std::size_t>(X52LedId::FireB)];
+    ASSERT_EQ(m2Rules.size(), 1u);
+    EXPECT_EQ(m2Rules[0].dataref, "sim/test/mode2");
+    EXPECT_TRUE(m2Rules[0].blink);
+
+    const auto& m3Rules = cfg.LedMode(3).rules[static_cast<std::size_t>(X52LedId::FireB)];
+    ASSERT_EQ(m3Rules.size(), 1u);
+    EXPECT_EQ(m3Rules[0].dataref, "sim/test/mode3");
+    EXPECT_EQ(m3Rules[0].op, LedCompareOp::Ne);
+
+    const nlohmann::json serialized = cfg.ToJson();
+    ASSERT_TRUE(serialized["leds"].contains("modes"));
+    EXPECT_FALSE(serialized["leds"].contains("states"));
+    EXPECT_FALSE(serialized["leds"].contains("rules"));
+    EXPECT_EQ(serialized["leds"]["modes"]["1"]["rules"]["fire_b"].size(), 2u);
+    EXPECT_FALSE(serialized["leds"]["modes"]["1"]["rules"]["fire_b"][0].contains("mode"));
+    EXPECT_EQ(serialized["leds"]["modes"]["2"]["rules"]["fire_b"].size(), 1u);
+    EXPECT_EQ(serialized["leds"]["modes"]["3"]["rules"]["fire_b"].size(), 1u);
 }
 
 TEST_F(ConfigRepositoryTest, LogsCorruptJsonWithoutCreatingDuplicateHashedStub) {

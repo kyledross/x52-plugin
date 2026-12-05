@@ -30,6 +30,11 @@
     <div class="status-group">
       <span id="connection-badge" class="badge disconnected">Controller: Disconnected</span>
       <span id="mode-badge" class="pill">Mode 1</span>
+      <select id="offline-mode-select" class="mode-select-pill hidden" title="Controller disconnected — choose which mode to view and edit">
+        <option value="1">Mode 1</option>
+        <option value="2">Mode 2</option>
+        <option value="3">Mode 3</option>
+      </select>
       <span id="shift-badge" class="pill muted">Shift: Off</span>
     </div>
   </header>
@@ -45,16 +50,7 @@
   <main class="content">
     <section id="tab-buttons" class="tab-panel active">
       <div class="toolbar">
-        <div class="toolbar-left">
-          <label id="offline-mode-field" class="inline-field hidden">
-            <span>Mode:</span>
-            <select id="offline-mode-select" title="Controller disconnected — choose which mode to view and edit">
-              <option value="1">Mode 1</option>
-              <option value="2">Mode 2</option>
-              <option value="3">Mode 3</option>
-            </select>
-          </label>
-        </div>
+        <div class="toolbar-left"></div>
         <div class="toolbar-right">
           <label class="inline-field">
             <span>Copy From:</span>
@@ -182,7 +178,12 @@
           <input id="led-brightness" type="range" min="0" max="128" value="100">
           <span id="led-brightness-val" class="mono-val">100</span>
         </div>
-        <p class="hint">Each LED has a default color and optional dataref-driven rules evaluated top-to-bottom (first match wins). Static changes preview live; all settings save per aircraft.</p>
+        <p class="hint">LED brightness applies across all modes for this aircraft. Default LED colors and DataRef rules below are configured per mode.</p>
+      </div>
+
+      <div class="led-mode-bar">
+        <h2 id="led-mode-heading">LED Settings — Mode 1</h2>
+        <span class="hint">Default colors and DataRef rules apply to the active mode. Switch controller modes to configure Modes 1–3.</span>
       </div>
 
       <div id="led-grid" class="led-grid"></div>
