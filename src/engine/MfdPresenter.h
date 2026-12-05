@@ -70,6 +70,7 @@ private:
         std::string text;
         std::optional<int> heldButton;
         double elapsedSec = 0.0;
+        double minDisplaySec = 0.0;
         bool active = false;
     };
 

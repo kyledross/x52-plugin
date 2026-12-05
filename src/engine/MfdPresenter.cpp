@@ -24,11 +24,21 @@ namespace x52::engine {
 namespace {
 
 constexpr double kScrollStartPauseSec = 1.0;
-constexpr double kScrollCharsPerSec = 2.0;
+constexpr double kScrollCharsPerSec = 3.0;
 constexpr double kScrollStepIntervalSec = 1.0 / kScrollCharsPerSec;
 constexpr double kScrollEndPauseSec = 2.0;
 constexpr double kTimeEpsilon = 1e-6;
 constexpr double kActionMinDisplaySec = 4.0;
+
+double ScrollCycleDurationSec(std::size_t textLength) {
+    if (textLength <= kMfdLineChars) {
+        return 0.0;
+    }
+    const std::size_t maxOffset = textLength - kMfdLineChars;
+    const double scrollPhaseSec =
+        static_cast<double>(maxOffset - 1) * kScrollStepIntervalSec;
+    return kScrollStartPauseSec + scrollPhaseSec + kScrollEndPauseSec;
+}
 
 bool ClockEquals(const X52ClockConfig& a, const X52ClockConfig& b) {
     return a.clock1Hour == b.clock1Hour &&
@@ -130,7 +140,11 @@ void MfdPresenter::ShowAction(std::string_view description,
         ClearAction();
         return;
     }
-    m_action = ActiveActionState{std::string(description), heldButton, 0.0, true};
+    const std::size_t sanitizedLen = SanitizeFullLine(description).size();
+    const double minDisplaySec =
+        std::max(kActionMinDisplaySec, ScrollCycleDurationSec(sanitizedLen));
+    m_action = ActiveActionState{
+        std::string(description), heldButton, 0.0, minDisplaySec, true};
     if (m_aircraftActive) {
         SetLine(1, m_action.text);
     }
@@ -141,7 +155,7 @@ void MfdPresenter::NotifyButtonReleased(int buttonId) {
         return;
     }
     m_action.heldButton.reset();
-    if (m_action.elapsedSec + kTimeEpsilon >= kActionMinDisplaySec) {
+    if (m_action.elapsedSec + kTimeEpsilon >= m_action.minDisplaySec) {
         ClearAction();
     }
 }
@@ -151,7 +165,7 @@ void MfdPresenter::ReleaseHeldButton() {
         return;
     }
     m_action.heldButton.reset();
-    if (m_action.elapsedSec + kTimeEpsilon >= kActionMinDisplaySec) {
+    if (m_action.elapsedSec + kTimeEpsilon >= m_action.minDisplaySec) {
         ClearAction();
     }
 }
@@ -186,7 +200,7 @@ void MfdPresenter::Update(float elapsedSec) {
     if (m_aircraftActive && m_action.active) {
         m_action.elapsedSec += static_cast<double>(elapsedSec);
         if (!m_action.heldButton.has_value() &&
-            m_action.elapsedSec + kTimeEpsilon >= kActionMinDisplaySec) {
+            m_action.elapsedSec + kTimeEpsilon >= m_action.minDisplaySec) {
             ClearAction();
         }
     }
@@ -198,8 +212,7 @@ void MfdPresenter::Update(float elapsedSec) {
         }
 
         const std::size_t maxOffset = line.fullText.size() - kMfdLineChars;
-        const double scrollPhaseSec = static_cast<double>(maxOffset - 1) * kScrollStepIntervalSec;
-        const double cycleSec = kScrollStartPauseSec + scrollPhaseSec + kScrollEndPauseSec;
+        const double cycleSec = ScrollCycleDurationSec(line.fullText.size());
 
         line.cycleElapsedSec += static_cast<double>(elapsedSec);
         if (line.cycleElapsedSec >= cycleSec) {
