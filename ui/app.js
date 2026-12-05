@@ -105,7 +105,9 @@
     },
   };
   let mouseStatus = { available: false, error: "" };
-  let isDirty = false;
+  let isAircraftDirty = false;
+  let isGlobalDirty = false;
+  let initialStateLoaded = false;
   let isWindowVisible = true;
   let highlightedIndex = -1;
   let currentMode = 1;
@@ -196,11 +198,20 @@
     }
   }
 
-  function markDirty(dirty) {
-    isDirty = dirty;
-    document.getElementById("btn-save").disabled = !dirty;
-    document.getElementById("btn-discard").disabled = !dirty;
-    document.getElementById("dirty-badge").classList.toggle("hidden", !dirty);
+  function markDirty(dirty, scope) {
+    if (!dirty) {
+      isAircraftDirty = false;
+      isGlobalDirty = false;
+    } else if (scope === "global") {
+      isGlobalDirty = true;
+    } else {
+      isAircraftDirty = true;
+    }
+    const anyDirty = isAircraftDirty || isGlobalDirty;
+    const canSave = anyDirty && (!hasBridge() || initialStateLoaded);
+    document.getElementById("btn-save").disabled = !canSave;
+    document.getElementById("btn-discard").disabled = !anyDirty;
+    document.getElementById("dirty-badge").classList.toggle("hidden", !anyDirty);
     setValidationBanner("");
   }
 
@@ -1674,12 +1685,13 @@
       isWindowVisible = Boolean(evt.visible);
       if (!isWindowVisible) {
         closeConfirmDialog(false);
-        const hadUnsavedChanges = isDirty;
+        const hadUnsavedChanges = isAircraftDirty || isGlobalDirty;
         hideAutocomplete();
         activeIdentifyLed = null;
         document.querySelectorAll(".led-card.identifying").forEach((el) => {
           el.classList.remove("identifying");
         });
+        if (Array.isArray(evt.savedAircraft)) savedAircraft = evt.savedAircraft;
         if (evt.aircraftConfig) draftConfig = evt.aircraftConfig;
         if (evt.globalSettings) draftGlobal = evt.globalSettings;
         highlightedIndex = -1;
@@ -1687,6 +1699,12 @@
         if (hadUnsavedChanges) {
           setStatusText("Unsaved changes were discarded when the window closed.");
         }
+      } else {
+        if (Array.isArray(evt.savedAircraft)) savedAircraft = evt.savedAircraft;
+        if (evt.aircraftConfig) draftConfig = evt.aircraftConfig;
+        if (evt.globalSettings) draftGlobal = evt.globalSettings;
+        highlightedIndex = -1;
+        renderAll(false);
       }
       updateLivePollSchedule();
     }
@@ -1834,7 +1852,7 @@
     const bindGlobalChange = (elId, updater) => {
       document.getElementById(elId).addEventListener("change", (e) => {
         updater(e.target);
-        markDirty(true);
+        markDirty(true, "global");
         scheduleHardwarePreview();
       });
     };
@@ -1869,7 +1887,7 @@
       ensureMouseObject().enabled = e.target.checked;
       renderMfdAndGlobal();
       renderMappingsTable();
-      markDirty(true);
+      markDirty(true, "global");
       scheduleHardwarePreview();
     });
 
@@ -1878,7 +1896,7 @@
       const val = Number(mouseSpeedSlider.value);
       document.getElementById("mouse-speed-val").textContent = String(val);
       ensureMouseObject().speed = val;
-      markDirty(true);
+      markDirty(true, "global");
       scheduleHardwarePreview();
     });
 
@@ -1887,7 +1905,7 @@
       const val = Number(mouseDeadzoneSlider.value);
       document.getElementById("mouse-deadzone-val").textContent = String(val);
       ensureMouseObject().deadzone = val;
-      markDirty(true);
+      markDirty(true, "global");
       scheduleHardwarePreview();
     });
 
@@ -1899,7 +1917,7 @@
     document.getElementById("mouse-scroll-right-click").addEventListener("change", (e) => {
       ensureMouseObject().scroll_click_right_click = e.target.checked;
       renderMappingsTable();
-      markDirty(true);
+      markDirty(true, "global");
       scheduleHardwarePreview();
     });
 
@@ -1910,27 +1928,33 @@
     });
 
     document.getElementById("btn-save").addEventListener("click", async () => {
-      const validation = validateDraftForSave();
-      if (!validation.ok) {
-        activateTab("buttons");
-        highlightedIndex = validation.rowIndex;
-        let msg = validation.message;
-        if (typeof validation.mode === "number" && validation.mode !== currentMode) {
-          if (!isControllerConnected) {
-            currentMode = validation.mode;
-            const modeBadge = document.getElementById("mode-badge");
-            if (modeBadge) {
-              modeBadge.textContent = "Mode " + currentMode;
-            }
-            updateOfflineModeControl();
-          } else {
-            msg += " Switch the controller to Mode " + validation.mode + " to fix it.";
-          }
-        }
-        renderMappingsTable();
-        setValidationBanner(msg);
-        setStatusText(msg, true);
+      if (hasBridge() && !initialStateLoaded) {
+        setStatusText("Cannot save before initial configuration has loaded.", true);
         return;
+      }
+      if (isAircraftDirty) {
+        const validation = validateDraftForSave();
+        if (!validation.ok) {
+          activateTab("buttons");
+          highlightedIndex = validation.rowIndex;
+          let msg = validation.message;
+          if (typeof validation.mode === "number" && validation.mode !== currentMode) {
+            if (!isControllerConnected) {
+              currentMode = validation.mode;
+              const modeBadge = document.getElementById("mode-badge");
+              if (modeBadge) {
+                modeBadge.textContent = "Mode " + currentMode;
+              }
+              updateOfflineModeControl();
+            } else {
+              msg += " Switch the controller to Mode " + validation.mode + " to fix it.";
+            }
+          }
+          renderMappingsTable();
+          setValidationBanner(msg);
+          setStatusText(msg, true);
+          return;
+        }
       }
       setValidationBanner("");
       if (!hasBridge()) {
@@ -1938,11 +1962,15 @@
         setStatusText("Saved (preview mode)");
         return;
       }
+      const savePayload = {};
+      if (isAircraftDirty) {
+        savePayload.aircraftConfig = draftConfig;
+      }
+      if (isGlobalDirty) {
+        savePayload.globalSettings = draftGlobal;
+      }
       try {
-        const res = await window.xplane.saveConfig({
-          aircraftConfig: draftConfig,
-          globalSettings: draftGlobal,
-        });
+        const res = await window.xplane.saveConfig(savePayload);
         if (res && res.ok) {
           if (res.aircraftConfig) draftConfig = res.aircraftConfig;
           if (res.globalSettings) draftGlobal = res.globalSettings;
@@ -2026,6 +2054,7 @@
     try {
       const state = await window.xplane.getInitialState({});
       if (state) {
+        initialStateLoaded = true;
         if (Array.isArray(state.buttons)) buttonsMeta = state.buttons;
         if (Array.isArray(state.leds)) ledsMeta = state.leds;
         if (Array.isArray(state.savedAircraft)) savedAircraft = state.savedAircraft;

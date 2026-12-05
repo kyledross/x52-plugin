@@ -302,6 +302,22 @@ std::string BrowserBridge::HandleCopyFromAircraft(std::string_view jsonStr) cons
 std::string BrowserBridge::HandleSaveConfig(std::string_view jsonStr) {
     const nlohmann::json req = ParseJsonObject(jsonStr);
 
+    if (req.contains("aircraftConfig") && req["aircraftConfig"].is_object()) {
+        const auto& active = m_engine.ActiveAircraftConfig();
+        const std::string incomingRelPath =
+            req["aircraftConfig"].value("aircraft_relative_path", std::string{});
+        if (!active.aircraftRelativePath.empty() &&
+            incomingRelPath != active.aircraftRelativePath) {
+            return nlohmann::json{
+                {"ok", false},
+                {"error", "Active aircraft changed; reload configuration before saving"},
+                {"aircraftConfig", active.ToJson()},
+                {"globalSettings", m_globalSettings.ToJson()},
+                {"savedAircraft", BuildSavedAircraftJson()},
+            }.dump();
+        }
+    }
+
     if (req.contains("globalSettings") && req["globalSettings"].is_object()) {
         aircraft::GlobalSettings nextGlobal =
             aircraft::GlobalSettings::FromJson(req["globalSettings"]);
@@ -395,11 +411,10 @@ std::string BrowserBridge::BuildWindowVisibilityEventJson(bool visible) const {
     nlohmann::json payload = {
         {"type", "windowVisibility"},
         {"visible", visible},
+        {"aircraftConfig", m_engine.ActiveAircraftConfig().ToJson()},
+        {"globalSettings", m_globalSettings.ToJson()},
+        {"savedAircraft", BuildSavedAircraftJson()},
     };
-    if (!visible) {
-        payload["aircraftConfig"] = m_engine.ActiveAircraftConfig().ToJson();
-        payload["globalSettings"] = m_globalSettings.ToJson();
-    }
     return payload.dump();
 }
 

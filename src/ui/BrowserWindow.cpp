@@ -188,7 +188,7 @@ void BrowserWindow::NotifyStatusChanged() {
 }
 
 void BrowserWindow::NotifyAircraftChanged() {
-    if (!IsVisible() || !m_loaded) {
+    if (!m_window || !m_loaded) {
         return;
     }
     InjectJsonCall("x52OnEvent", m_bridge.BuildAircraftChangedEventJson());

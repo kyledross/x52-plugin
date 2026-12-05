@@ -348,10 +348,19 @@ TEST_F(BrowserBridgeTest, EncodesFileUrlsCachesReadDataRefsAndHandlesWindowVisib
     const auto statusJson = nlohmann::json::parse(bridge.BuildStatusEventJson());
     EXPECT_EQ(statusJson["connectionError"], "USB permission denied");
 
+    const auto visibleJson = nlohmann::json::parse(bridge.BuildWindowVisibilityEventJson(true));
+    EXPECT_TRUE(visibleJson["visible"].get<bool>());
+    EXPECT_EQ(visibleJson["aircraftConfig"]["aircraft_name"], "Active Plane");
+    EXPECT_TRUE(visibleJson.contains("globalSettings"));
+    ASSERT_TRUE(visibleJson.contains("savedAircraft"));
+    EXPECT_EQ(visibleJson["savedAircraft"].size(), 1u);
+
     const auto hiddenJson = nlohmann::json::parse(bridge.BuildWindowVisibilityEventJson(false));
     EXPECT_FALSE(hiddenJson["visible"].get<bool>());
     EXPECT_EQ(hiddenJson["aircraftConfig"]["aircraft_name"], "Active Plane");
     EXPECT_TRUE(hiddenJson.contains("globalSettings"));
+    ASSERT_TRUE(hiddenJson.contains("savedAircraft"));
+    EXPECT_EQ(hiddenJson["savedAircraft"].size(), 1u);
 }
 
 TEST_F(BrowserBridgeTest, ConcatenatesLegalFilesAndValidatesExternalUrls) {
@@ -546,6 +555,89 @@ TEST_F(BrowserBridgeTest, PreviewAndSaveSupportSimulatorLocalClockMode) {
     EXPECT_EQ(reloaded.clock2OffsetMinutes, 60);
     EXPECT_EQ(reloaded.clock3Mode, aircraft::ClockOffsetMode::SimulatorLocal);
     EXPECT_EQ(reloaded.clock3OffsetMinutes, -300);
+}
+
+TEST_F(BrowserBridgeTest, SaveGlobalOnlyPreservesAircraftAndRejectsMismatchedAircraftPath) {
+    NiceMock<x52::testing::MockX52Device> dev;
+    NiceMock<x52::testing::MockVirtualMouse> mouse;
+    NiceMock<x52::testing::MockXPlaneApi> xp;
+
+    ON_CALL(mouse, IsOpen()).WillByDefault(Return(true));
+    ON_CALL(mouse, LastError()).WillByDefault(Return(std::string{}));
+
+    aircraft::ConfigRepository repo(m_tempDir);
+    aircraft::GlobalSettings globalSettings = repo.LoadGlobalSettings();
+    auto activeCfg = repo.LoadOrCreateAircraft("Aircraft/SR22/SR22.acf", "Cirrus SR22");
+    activeCfg.mappings.push_back(aircraft::ButtonMapping{
+        .button = 1,
+        .mode = 1,
+        .shifted = false,
+        .description = "Landing Light",
+        .type = aircraft::MappingBehavior::CommandOnce,
+        .target = "sim/lights/landing_lights_toggle",
+        .value = std::nullopt,
+        .min = std::nullopt,
+        .max = std::nullopt,
+    });
+    ASSERT_TRUE(repo.SaveAircraft(activeCfg));
+
+    engine::MappingEngine engine(xp);
+    engine.SetAircraftConfig(activeCfg);
+    engine.SetGlobalSettings(globalSettings);
+    engine::MfdPresenter presenter(dev);
+    engine::LedController ledController(dev, xp);
+    ledController.SetConfig(activeCfg);
+    engine::MouseController mouseController(dev, mouse);
+    mouseController.SetSettings(globalSettings.mouse);
+    catalog::SimulatorCatalog catalog;
+
+    BrowserBridge bridge(
+        dev, repo, engine, presenter, ledController, catalog, xp, globalSettings, &mouseController);
+
+    // Global-only save updates settings.json without touching active aircraft mappings.
+    const auto globalOnlyRes = nlohmann::json::parse(bridge.HandleSaveConfig(R"({
+        "globalSettings": {
+            "mouse": {
+                "enabled": true,
+                "speed": 30,
+                "deadzone": 1,
+                "rotation_degrees": 90
+            }
+        }
+    })"));
+    EXPECT_TRUE(globalOnlyRes["ok"].get<bool>());
+    EXPECT_EQ(globalSettings.mouse.rotationDegrees, 90);
+    EXPECT_EQ(engine.ActiveAircraftConfig().mappings.size(), 1u);
+    EXPECT_EQ(repo.LoadOrCreateAircraft("Aircraft/SR22/SR22.acf", "Cirrus SR22").mappings.size(), 1u);
+
+    // Mismatched aircraft_relative_path (e.g. empty or another aircraft) is rejected before any write.
+    const auto emptyPathRes = nlohmann::json::parse(bridge.HandleSaveConfig(R"({
+        "aircraftConfig": {
+            "aircraft_relative_path": "",
+            "mappings": []
+        },
+        "globalSettings": {
+            "mouse": {
+                "rotation_degrees": 180
+            }
+        }
+    })"));
+    EXPECT_FALSE(emptyPathRes["ok"].get<bool>());
+    EXPECT_EQ(emptyPathRes["aircraftConfig"]["mappings"].size(), 1u);
+    EXPECT_EQ(globalSettings.mouse.rotationDegrees, 90);
+    EXPECT_EQ(repo.LoadGlobalSettings().mouse.rotationDegrees, 90);
+    EXPECT_EQ(engine.ActiveAircraftConfig().mappings.size(), 1u);
+    EXPECT_EQ(repo.LoadOrCreateAircraft("Aircraft/SR22/SR22.acf", "Cirrus SR22").mappings.size(), 1u);
+
+    const auto otherAircraftRes = nlohmann::json::parse(bridge.HandleSaveConfig(R"({
+        "aircraftConfig": {
+            "aircraft_relative_path": "Aircraft/C172/Cessna_172SP.acf",
+            "mappings": []
+        }
+    })"));
+    EXPECT_FALSE(otherAircraftRes["ok"].get<bool>());
+    EXPECT_EQ(engine.ActiveAircraftConfig().mappings.size(), 1u);
+    EXPECT_EQ(repo.LoadOrCreateAircraft("Aircraft/SR22/SR22.acf", "Cirrus SR22").mappings.size(), 1u);
 }
 
 } // namespace
