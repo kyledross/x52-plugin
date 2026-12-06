@@ -386,6 +386,7 @@
   function renderCopyFromOptions() {
     const select = document.getElementById("copy-source");
     const copyBtn = document.getElementById("btn-copy-from");
+    const prevValue = select.value;
     select.innerHTML = "";
 
     const others = savedAircraft.filter(
@@ -410,6 +411,9 @@
       opt.title = a.aircraftRelativePath;
       select.appendChild(opt);
     });
+    if (prevValue && others.some((a) => a.aircraftRelativePath === prevValue)) {
+      select.value = prevValue;
+    }
   }
 
   function renderMfdAndGlobal() {
@@ -1994,16 +1998,24 @@
           includeLighting,
         });
         if (res && res.ok && res.aircraftConfig) {
-          draftConfig = res.aircraftConfig;
+          if (includeLighting) {
+            draftConfig = res.aircraftConfig;
+          } else {
+            draftConfig = {
+              ...res.aircraftConfig,
+              mfd: draftConfig.mfd,
+              leds: draftConfig.leds,
+            };
+          }
           highlightedIndex = -1;
           renderAll(true);
           if (includeLighting) scheduleHardwarePreview();
           setStatusText("Copied mappings into draft. Click Save to keep or Discard to revert.");
         } else {
-          setStatusText("Copy failed: " + ((res && res.error) || "unknown error"));
+          setStatusText("Copy failed: " + ((res && res.error) || "unknown error"), true);
         }
       } catch (err) {
-        setStatusText("Copy error: " + String(err));
+        setStatusText("Copy error: " + String(err), true);
       }
     });
 

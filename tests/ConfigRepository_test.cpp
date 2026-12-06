@@ -561,5 +561,152 @@ TEST_F(ConfigRepositoryTest, LoadsLegacyClutchLedKeysAsButtonInfo) {
     EXPECT_EQ(flat.LedMode(2).rules[idx][0].color, X52LedColor::Amber);
 }
 
+TEST_F(ConfigRepositoryTest, CopyMappingsReplacesAllModesMappingsModeActionsAndOptionalLighting) {
+    ConfigRepository repo(m_tempDir);
+    const std::string srcPath = "Aircraft/Laminar Research/Cirrus SR22/Cirrus SR22.acf";
+    const std::string dstPath = "Aircraft/Laminar Research/Cirrus Vision SF50/CirrusSF50.acf";
+
+    auto src = repo.LoadOrCreateAircraft(srcPath, "Cirrus SR-22");
+    src.mfdBrightness = 78;
+    src.ledBrightness = 26;
+    src.LedMode(1).states[static_cast<std::size_t>(X52LedId::FireD)] = X52LedColor::Amber;
+    src.LedMode(3).states[static_cast<std::size_t>(X52LedId::T1T2)] = X52LedColor::Off;
+    src.LedMode(3).rules[static_cast<std::size_t>(X52LedId::T1T2)] = {
+        LedRule{
+            .dataref = "sim/cockpit/electrical/nav_lights_on",
+            .op = LedCompareOp::Eq,
+            .value = 1.0,
+            .color = X52LedColor::Green,
+            .blink = false,
+        },
+    };
+    src.ModeAction(1).enterCommand = "";
+    src.ModeAction(1).leaveCommand = "";
+    src.ModeAction(2).enterCommand = "sim/mode2/enter";
+    src.ModeAction(2).leaveCommand = "sim/mode2/leave";
+    src.ModeAction(3).enterCommand = "sim/view/quick_look_4";
+    src.ModeAction(3).leaveCommand = "sim/view/quick_look_4";
+    src.mappings = {
+        ButtonMapping{
+            .button = 6,
+            .mode = 1,
+            .shifted = false,
+            .description = "Brake",
+            .type = MappingBehavior::CommandHold,
+            .target = "diffbrakeplugin/braking/hold_brakes_progressive_abs",
+            .value = std::nullopt,
+            .min = std::nullopt,
+            .max = std::nullopt,
+        },
+        ButtonMapping{
+            .button = 6,
+            .mode = 1,
+            .shifted = true,
+            .description = "Parking brake toggle",
+            .type = MappingBehavior::CommandOnce,
+            .target = "sim/flight_controls/park_brake_toggle",
+            .value = std::nullopt,
+            .min = std::nullopt,
+            .max = std::nullopt,
+        },
+        ButtonMapping{
+            .button = 3,
+            .mode = 2,
+            .shifted = false,
+            .description = "Mode 2 Action",
+            .type = MappingBehavior::CommandOnce,
+            .target = "sim/mode2/action",
+            .value = std::nullopt,
+            .min = std::nullopt,
+            .max = std::nullopt,
+        },
+        ButtonMapping{
+            .button = 8,
+            .mode = 3,
+            .shifted = false,
+            .description = "NAV Light On",
+            .type = MappingBehavior::CommandOnce,
+            .target = "sim/lights/nav_lights_on",
+            .value = std::nullopt,
+            .min = std::nullopt,
+            .max = std::nullopt,
+        },
+    };
+    ASSERT_TRUE(repo.SaveAircraft(src));
+
+    auto dst = repo.LoadOrCreateAircraft(dstPath, "Cirrus Vision SF50");
+    dst.mfdBrightness = 59;
+    dst.ledBrightness = 34;
+    dst.LedMode(1).states[static_cast<std::size_t>(X52LedId::FireD)] = X52LedColor::Green;
+    dst.LedMode(3).states[static_cast<std::size_t>(X52LedId::T1T2)] = X52LedColor::Red;
+    dst.ModeAction(1).enterCommand = "sim/old/mode1_enter";
+    dst.ModeAction(3).enterCommand = "sim/view/quick_look_1";
+    dst.ModeAction(3).leaveCommand = "sim/view/quick_look_1";
+    dst.mappings = {
+        ButtonMapping{
+            .button = 0,
+            .mode = 1,
+            .shifted = false,
+            .description = "Old Trigger Brake",
+            .type = MappingBehavior::CommandHold,
+            .target = "sim/flight_controls/brakes_regular",
+            .value = std::nullopt,
+            .min = std::nullopt,
+            .max = std::nullopt,
+        },
+        ButtonMapping{
+            .button = 12,
+            .mode = 1,
+            .shifted = false,
+            .description = "Gear up",
+            .type = MappingBehavior::CommandOnce,
+            .target = "sim/flight_controls/landing_gear_up",
+            .value = std::nullopt,
+            .min = std::nullopt,
+            .max = std::nullopt,
+        },
+    };
+    ASSERT_TRUE(repo.SaveAircraft(dst));
+
+    // Copy without lighting: all mappings and mode actions replaced; lighting preserved
+    AircraftConfig withoutLighting = dst;
+    ASSERT_TRUE(repo.CopyMappingsFrom(srcPath, withoutLighting, false));
+    EXPECT_EQ(withoutLighting.aircraftRelativePath, dstPath);
+    EXPECT_EQ(withoutLighting.aircraftName, "Cirrus Vision SF50");
+    EXPECT_EQ(withoutLighting.mappings.size(), 4u);
+    EXPECT_EQ(withoutLighting.FindMapping(0, 1, false), nullptr);
+    EXPECT_EQ(withoutLighting.FindMapping(12, 1, false), nullptr);
+    ASSERT_NE(withoutLighting.FindMapping(6, 1, false), nullptr);
+    EXPECT_EQ(withoutLighting.FindMapping(6, 1, false)->target,
+              "diffbrakeplugin/braking/hold_brakes_progressive_abs");
+    ASSERT_NE(withoutLighting.FindMapping(6, 1, true), nullptr);
+    ASSERT_NE(withoutLighting.FindMapping(3, 2, false), nullptr);
+    ASSERT_NE(withoutLighting.FindMapping(8, 3, false), nullptr);
+    EXPECT_TRUE(withoutLighting.ModeAction(1).enterCommand.empty());
+    EXPECT_EQ(withoutLighting.ModeAction(2).enterCommand, "sim/mode2/enter");
+    EXPECT_EQ(withoutLighting.ModeAction(2).leaveCommand, "sim/mode2/leave");
+    EXPECT_EQ(withoutLighting.ModeAction(3).enterCommand, "sim/view/quick_look_4");
+    EXPECT_EQ(withoutLighting.ModeAction(3).leaveCommand, "sim/view/quick_look_4");
+    EXPECT_EQ(withoutLighting.mfdBrightness, 59);
+    EXPECT_EQ(withoutLighting.ledBrightness, 34);
+    EXPECT_EQ(withoutLighting.LedMode(1).states[static_cast<std::size_t>(X52LedId::FireD)], X52LedColor::Green);
+    EXPECT_EQ(withoutLighting.LedMode(3).states[static_cast<std::size_t>(X52LedId::T1T2)], X52LedColor::Red);
+    EXPECT_TRUE(withoutLighting.LedMode(3).rules[static_cast<std::size_t>(X52LedId::T1T2)].empty());
+
+    // Copy with lighting: MFD brightness, LED brightness, per-mode states & rules also replaced
+    AircraftConfig withLighting = dst;
+    ASSERT_TRUE(repo.CopyMappingsFrom(srcPath, withLighting, true));
+    EXPECT_EQ(withLighting.aircraftRelativePath, dstPath);
+    EXPECT_EQ(withLighting.aircraftName, "Cirrus Vision SF50");
+    EXPECT_EQ(withLighting.mappings.size(), 4u);
+    EXPECT_EQ(withLighting.mfdBrightness, 78);
+    EXPECT_EQ(withLighting.ledBrightness, 26);
+    EXPECT_EQ(withLighting.LedMode(1).states[static_cast<std::size_t>(X52LedId::FireD)], X52LedColor::Amber);
+    EXPECT_EQ(withLighting.LedMode(3).states[static_cast<std::size_t>(X52LedId::T1T2)], X52LedColor::Off);
+    ASSERT_EQ(withLighting.LedMode(3).rules[static_cast<std::size_t>(X52LedId::T1T2)].size(), 1u);
+    EXPECT_EQ(withLighting.LedMode(3).rules[static_cast<std::size_t>(X52LedId::T1T2)][0].dataref,
+              "sim/cockpit/electrical/nav_lights_on");
+}
+
 } // namespace
 } // namespace x52::aircraft

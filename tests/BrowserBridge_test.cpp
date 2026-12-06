@@ -793,5 +793,167 @@ TEST_F(BrowserBridgeTest, RoundTripsModeCommandsAndPreservesActiveModeOnSave) {
     EXPECT_EQ(discardRes["aircraftConfig"]["modes"]["2"]["enter_command"], "sim/mode2/enter");
 }
 
+TEST_F(BrowserBridgeTest, CopyAfterMidSessionAircraftSwitchUpdatesEngineAndDisk) {
+    NiceMock<x52::testing::MockX52Device> dev;
+    NiceMock<x52::testing::MockXPlaneApi> xp;
+
+    ON_CALL(dev, IsConnected()).WillByDefault(Return(true));
+    ON_CALL(dev, CurrentMode()).WillByDefault(Return(1));
+    ON_CALL(dev, IsPinkyShifted()).WillByDefault(Return(false));
+
+    int cmdOldBrake = 1;
+    int cmdNewBrake = 2;
+    ON_CALL(xp, FindCommand("sim/flight_controls/brakes_regular")).WillByDefault(Return(&cmdOldBrake));
+    ON_CALL(xp, FindCommand("diffbrakeplugin/braking/hold_brakes_progressive_abs"))
+        .WillByDefault(Return(&cmdNewBrake));
+
+    aircraft::ConfigRepository repo(m_tempDir);
+    aircraft::GlobalSettings globalSettings = repo.LoadGlobalSettings();
+
+    const std::string sr22Path = "Aircraft/Laminar Research/Cirrus SR22/Cirrus SR22.acf";
+    const std::string sf50Path = "Aircraft/Laminar Research/Cirrus Vision SF50/CirrusSF50.acf";
+
+    // Start session in SR-22 with brake initially on trigger (button 0)
+    auto sr22 = repo.LoadOrCreateAircraft(sr22Path, "Cirrus SR-22");
+    sr22.mfdBrightness = 78;
+    sr22.ledBrightness = 26;
+    sr22.ModeAction(3).enterCommand = "sim/view/quick_look_4";
+    sr22.ModeAction(3).leaveCommand = "sim/view/quick_look_4";
+    sr22.mappings = {
+        aircraft::ButtonMapping{
+            .button = 0,
+            .mode = 1,
+            .shifted = false,
+            .description = "Brake",
+            .type = aircraft::MappingBehavior::CommandHold,
+            .target = "sim/flight_controls/brakes_regular",
+            .value = std::nullopt,
+            .min = std::nullopt,
+            .max = std::nullopt,
+        },
+    };
+    ASSERT_TRUE(repo.SaveAircraft(sr22));
+
+    // Pre-existing SF50 config with brake on trigger (button 0) and SF50-only gear mapping
+    auto sf50 = repo.LoadOrCreateAircraft(sf50Path, "Cirrus Vision SF50");
+    sf50.mfdBrightness = 59;
+    sf50.ledBrightness = 34;
+    sf50.ModeAction(3).enterCommand = "sim/view/quick_look_1";
+    sf50.ModeAction(3).leaveCommand = "sim/view/quick_look_1";
+    sf50.mappings = {
+        aircraft::ButtonMapping{
+            .button = 0,
+            .mode = 1,
+            .shifted = false,
+            .description = "Brake",
+            .type = aircraft::MappingBehavior::CommandHold,
+            .target = "sim/flight_controls/brakes_regular",
+            .value = std::nullopt,
+            .min = std::nullopt,
+            .max = std::nullopt,
+        },
+        aircraft::ButtonMapping{
+            .button = 12,
+            .mode = 1,
+            .shifted = false,
+            .description = "Gear up",
+            .type = aircraft::MappingBehavior::CommandOnce,
+            .target = "sim/flight_controls/landing_gear_up",
+            .value = std::nullopt,
+            .min = std::nullopt,
+            .max = std::nullopt,
+        },
+    };
+    ASSERT_TRUE(repo.SaveAircraft(sf50));
+
+    engine::MappingEngine engine(xp);
+    engine.SetAircraftConfig(sr22);
+    engine.SetGlobalSettings(globalSettings);
+    engine::MfdPresenter presenter(dev);
+    engine::LedController ledController(dev, xp);
+    ledController.SetConfig(sr22);
+    catalog::SimulatorCatalog catalog;
+
+    BrowserBridge bridge(dev, repo, engine, presenter, ledController, catalog, xp, globalSettings);
+
+    // Edit SR-22: move brake from trigger (0) to button D (6) and add Mode 3 mapping, then save
+    sr22.mappings = {
+        aircraft::ButtonMapping{
+            .button = 6,
+            .mode = 1,
+            .shifted = false,
+            .description = "Brake",
+            .type = aircraft::MappingBehavior::CommandHold,
+            .target = "diffbrakeplugin/braking/hold_brakes_progressive_abs",
+            .value = std::nullopt,
+            .min = std::nullopt,
+            .max = std::nullopt,
+        },
+        aircraft::ButtonMapping{
+            .button = 8,
+            .mode = 3,
+            .shifted = false,
+            .description = "NAV On",
+            .type = aircraft::MappingBehavior::CommandOnce,
+            .target = "sim/lights/nav_lights_on",
+            .value = std::nullopt,
+            .min = std::nullopt,
+            .max = std::nullopt,
+        },
+    };
+    const auto saveSr22 = nlohmann::json::parse(bridge.HandleSaveConfig(
+        nlohmann::json{{"aircraftConfig", sr22.ToJson()}}.dump()));
+    ASSERT_TRUE(saveSr22["ok"].get<bool>());
+
+    // Switch aircraft mid-session to SF50
+    const auto loadedSf50 = repo.LoadOrCreateAircraft(sf50Path, "Cirrus Vision SF50");
+    engine.SetAircraftConfig(loadedSf50);
+    ledController.SetConfig(loadedSf50);
+    const auto switchedEvt = nlohmann::json::parse(bridge.BuildAircraftChangedEventJson());
+    EXPECT_EQ(switchedEvt["aircraftConfig"]["aircraft_relative_path"], sf50Path);
+
+    // Copy SR-22 into SF50 with MFD/LEDs included, then save
+    const auto copyRes = nlohmann::json::parse(bridge.HandleCopyFromAircraft(nlohmann::json{
+        {"sourceRelativePath", sr22Path},
+        {"includeLighting", true},
+    }.dump()));
+    ASSERT_TRUE(copyRes["ok"].get<bool>());
+    EXPECT_EQ(copyRes["aircraftConfig"]["aircraft_relative_path"], sf50Path);
+    EXPECT_EQ(copyRes["aircraftConfig"]["aircraft_name"], "Cirrus Vision SF50");
+    EXPECT_EQ(copyRes["aircraftConfig"]["mfd"]["brightness"], 78);
+    EXPECT_EQ(copyRes["aircraftConfig"]["leds"]["brightness"], 26);
+    EXPECT_EQ(copyRes["aircraftConfig"]["modes"]["3"]["enter_command"], "sim/view/quick_look_4");
+    EXPECT_EQ(copyRes["aircraftConfig"]["modes"]["3"]["leave_command"], "sim/view/quick_look_4");
+    ASSERT_EQ(copyRes["aircraftConfig"]["mappings"].size(), 2u);
+
+    const auto saveSf50 = nlohmann::json::parse(bridge.HandleSaveConfig(
+        nlohmann::json{{"aircraftConfig", copyRes["aircraftConfig"]}}.dump()));
+    ASSERT_TRUE(saveSf50["ok"].get<bool>());
+
+    // Verify live engine immediately uses button D (6) for brakes and no longer fires trigger (0)
+    EXPECT_CALL(xp, CommandBegin(&cmdOldBrake)).Times(0);
+    EXPECT_CALL(xp, CommandBegin(&cmdNewBrake)).Times(1);
+    EXPECT_CALL(xp, CommandEnd(&cmdNewBrake)).Times(1);
+    engine.HandleButtonEvent(X52ButtonEvent{.button = 0, .pressed = true, .mode = 1, .shifted = false});
+    engine.HandleButtonEvent(X52ButtonEvent{.button = 6, .pressed = true, .mode = 1, .shifted = false});
+    engine.HandleButtonEvent(X52ButtonEvent{.button = 6, .pressed = false, .mode = 1, .shifted = false});
+
+    // Verify SF50 on disk has all SR-22 mappings, mode commands, and lighting, with SF50 identity
+    const auto reloadedSf50 = repo.LoadOrCreateAircraft(sf50Path, "Cirrus Vision SF50");
+    EXPECT_EQ(reloadedSf50.aircraftRelativePath, sf50Path);
+    EXPECT_EQ(reloadedSf50.aircraftName, "Cirrus Vision SF50");
+    EXPECT_EQ(reloadedSf50.mappings.size(), 2u);
+    EXPECT_EQ(reloadedSf50.FindMapping(0, 1, false), nullptr);
+    EXPECT_EQ(reloadedSf50.FindMapping(12, 1, false), nullptr);
+    ASSERT_NE(reloadedSf50.FindMapping(6, 1, false), nullptr);
+    EXPECT_EQ(reloadedSf50.FindMapping(6, 1, false)->target,
+              "diffbrakeplugin/braking/hold_brakes_progressive_abs");
+    ASSERT_NE(reloadedSf50.FindMapping(8, 3, false), nullptr);
+    EXPECT_EQ(reloadedSf50.ModeAction(3).enterCommand, "sim/view/quick_look_4");
+    EXPECT_EQ(reloadedSf50.ModeAction(3).leaveCommand, "sim/view/quick_look_4");
+    EXPECT_EQ(reloadedSf50.mfdBrightness, 78);
+    EXPECT_EQ(reloadedSf50.ledBrightness, 26);
+}
+
 } // namespace
 } // namespace x52::ui
