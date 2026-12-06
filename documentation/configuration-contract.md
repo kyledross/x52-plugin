@@ -412,7 +412,7 @@ Each mode object (`"1"`, `"2"`, `"3"`) contains optional one-off X-Plane command
 | `clock.date_format` | `string` (enum) | Yes | `"MMDDYY"` | MFD date display order: `"DDMMYY"`, `"MMDDYY"`, or `"YYMMDD"`. (Hyphenated aliases `"DD-MM-YY"`, `"MM-DD-YY"`, `"YY-MM-DD"` accepted on read.) |
 | `mouse` | `object` | Yes | See below | Linux `/dev/uinput` throttle ministick & scroll wheel mouse emulation. |
 | `mouse.enabled` | `boolean` | Yes | `true` | Enables OS-level virtual mouse emulation. When `true`, buttons `15` (Mouse Click), `16` (Scroll Down), and `17` (Scroll Up) are captured by mouse emulation and ignored by `MappingEngine`. |
-| `mouse.speed` | `integer` | Yes | `20` | Pointer speed, `1`–`100` (clamped to `[1, 100]`). Maps linearly from `100` px/s (`1`) to `1800` px/s (`100`) with a 1.5 response curve. |
+| `mouse.speed` | `integer` | Yes | `20` | Pointer speed, `1`–`100` (clamped to `[1, 100]`). Maps linearly from `100` px/s (`1`) to `1800` px/s (`100`) with a 1.5 response curve; pointer velocity ramps smoothly from zero and between stick deflection levels while stopping immediately when centered. |
 | `mouse.deadzone` | `integer` | Yes | `1` | Center deadzone radius on the 0–15 ministick axis, `0`–`4` (clamped to `[0, 4]`). |
 | `mouse.rotation_degrees` | `integer` (enum) | Yes | `0` | Clockwise axis rotation applied to ministick X/Y before inversion: `0`, `90`, `180`, or `270`. Any other integer sanitizes to `0`. |
 | `mouse.invert_x` | `boolean` | Yes | `false` | Invert horizontal pointer axis (applied after rotation). |

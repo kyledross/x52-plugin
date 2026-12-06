@@ -92,6 +92,44 @@ TEST(MouseControllerMathTest, DeadzoneAndCurveBehaveAsExpected) {
     }
 }
 
+TEST(MouseControllerMathTest, VelocitySmoothingRampsGraduallyAndStopsOnNeutral) {
+    // Ramps monotonically from 0.0 toward 1.0 over 0.01s ticks.
+    double v = 0.0;
+    double prev = 0.0;
+    for (int i = 0; i < 15; ++i) {
+        v = MouseController::SmoothAxisVelocity(v, 1.0, 0.01);
+        EXPECT_GT(v, prev);
+        EXPECT_LT(v, 1.0);
+        prev = v;
+    }
+    // After 150ms (tau = 0.15s), velocity is ~1 - 1/e (~0.632).
+    EXPECT_GT(v, 0.60);
+    EXPECT_LT(v, 0.68);
+
+    for (int i = 0; i < 25; ++i) {
+        v = MouseController::SmoothAxisVelocity(v, 1.0, 0.01);
+    }
+    // After 400ms total, velocity is > 0.90.
+    EXPECT_GT(v, 0.90);
+
+    // Gradual transition upward (0.25 -> 0.75) and downward (0.75 -> 0.25).
+    const double up = MouseController::SmoothAxisVelocity(0.25, 0.75, 0.01);
+    EXPECT_GT(up, 0.25);
+    EXPECT_LT(up, 0.75);
+
+    const double down = MouseController::SmoothAxisVelocity(0.75, 0.25, 0.01);
+    EXPECT_LT(down, 0.75);
+    EXPECT_GT(down, 0.25);
+
+    // Immediate stop when target is 0.0.
+    EXPECT_DOUBLE_EQ(MouseController::SmoothAxisVelocity(0.85, 0.0, 0.01), 0.0);
+
+    // Immediate direction reversal resets current before ramping in the new direction.
+    const double reversed = MouseController::SmoothAxisVelocity(0.85, -1.0, 0.01);
+    EXPECT_LT(reversed, 0.0);
+    EXPECT_GT(reversed, -0.15);
+}
+
 TEST(MouseControllerTest, EmitsRelativeMotionAndRespectsInversionAndSubpixelAccumulation) {
     NiceMock<x52::testing::MockX52Device> dev;
     NiceMock<x52::testing::MockVirtualMouse> mouse;
@@ -122,17 +160,37 @@ TEST(MouseControllerTest, EmitsRelativeMotionAndRespectsInversionAndSubpixelAccu
     EXPECT_CALL(mouse, MoveRelative(_, _)).Times(0);
     controller.Step(0.01);
 
-    // Full right and full up (0 on Y) produces positive X and negative Y.
+    // Full right and full up (0 on Y) produces positive X and negative Y over several ticks.
     ON_CALL(dev, MouseStickX()).WillByDefault(Return(15));
     ON_CALL(dev, MouseStickY()).WillByDefault(Return(0));
-    EXPECT_CALL(mouse, MoveRelative(Gt(0), Lt(0))).Times(1);
-    controller.Step(0.01);
+    int totalDx = 0;
+    int totalDy = 0;
+    EXPECT_CALL(mouse, MoveRelative(_, _)).WillRepeatedly([&](int dx, int dy) {
+        totalDx += dx;
+        totalDy += dy;
+    });
+    for (int i = 0; i < 5; ++i) {
+        controller.Step(0.01);
+    }
+    EXPECT_GT(totalDx, 0);
+    EXPECT_LT(totalDy, 0);
+    ::testing::Mock::VerifyAndClearExpectations(&mouse);
 
     // Invert Y flips Y movement to positive.
     settings.invertY = true;
     controller.SetSettings(settings);
-    EXPECT_CALL(mouse, MoveRelative(Gt(0), Gt(0))).Times(1);
-    controller.Step(0.01);
+    totalDx = 0;
+    totalDy = 0;
+    EXPECT_CALL(mouse, MoveRelative(_, _)).WillRepeatedly([&](int dx, int dy) {
+        totalDx += dx;
+        totalDy += dy;
+    });
+    for (int i = 0; i < 5; ++i) {
+        controller.Step(0.01);
+    }
+    EXPECT_GT(totalDx, 0);
+    EXPECT_GT(totalDy, 0);
+    ::testing::Mock::VerifyAndClearExpectations(&mouse);
 
     // Low speed + slight deflection accumulates fractional pixels across ticks.
     settings.speed = 1;
@@ -141,11 +199,11 @@ TEST(MouseControllerTest, EmitsRelativeMotionAndRespectsInversionAndSubpixelAccu
     ON_CALL(dev, MouseStickX()).WillByDefault(Return(10)); // smallest non-zero step at deadzone 1
     ON_CALL(dev, MouseStickY()).WillByDefault(Return(7));
 
-    int totalDx = 0;
+    totalDx = 0;
     EXPECT_CALL(mouse, MoveRelative(_, 0)).WillRepeatedly([&](int dx, int /*dy*/) {
         totalDx += dx;
     });
-    for (int i = 0; i < 30; ++i) {
+    for (int i = 0; i < 40; ++i) {
         controller.Step(0.01);
     }
     EXPECT_GT(totalDx, 0);
@@ -279,6 +337,111 @@ TEST(MouseControllerTest, EmitsScrollWheelAndOptionalRightClick) {
     EXPECT_CALL(mouse, SetRightButton(false)).Times(1);
     settings.scrollClickRightClick = false;
     controller.SetSettings(settings);
+}
+
+TEST(MouseControllerTest, RampsSpeedGraduallyFromZeroAndBetweenLevels) {
+    NiceMock<x52::testing::MockX52Device> dev;
+    NiceMock<x52::testing::MockVirtualMouse> mouse;
+
+    bool isOpen = false;
+    ON_CALL(mouse, IsOpen()).WillByDefault([&] { return isOpen; });
+    ON_CALL(mouse, Open()).WillByDefault([&] {
+        isOpen = true;
+        return true;
+    });
+    ON_CALL(mouse, Close()).WillByDefault([&] { isOpen = false; });
+
+    bool connected = true;
+    ON_CALL(dev, IsConnected()).WillByDefault([&] { return connected; });
+    ON_CALL(dev, IsMouseClickPressed()).WillByDefault(Return(false));
+    ON_CALL(dev, IsScrollPressPressed()).WillByDefault(Return(false));
+    ON_CALL(dev, DrainScrollWheelDelta()).WillByDefault(Return(0));
+
+    MouseController controller(dev, mouse);
+    aircraft::MouseSettings settings{};
+    settings.enabled = true;
+    settings.speed = 50;
+    settings.deadzone = 1;
+    controller.SetSettings(settings);
+
+    // 1. From rest to full deflection: early window moves strictly less than later ramped window.
+    ON_CALL(dev, MouseStickX()).WillByDefault(Return(15));
+    ON_CALL(dev, MouseStickY()).WillByDefault(Return(7));
+    int earlyDx = 0;
+    int lateDx = 0;
+    int currentWindow = 0;
+    EXPECT_CALL(mouse, MoveRelative(_, 0)).WillRepeatedly([&](int dx, int /*dy*/) {
+        if (currentWindow == 0) {
+            earlyDx += dx;
+        } else {
+            lateDx += dx;
+        }
+    });
+
+    for (int i = 0; i < 5; ++i) {
+        controller.Step(0.01);
+    }
+    // Skip ahead 250ms while held at full deflection.
+    currentWindow = -1;
+    for (int i = 0; i < 25; ++i) {
+        controller.Step(0.01);
+    }
+    currentWindow = 1;
+    for (int i = 0; i < 5; ++i) {
+        controller.Step(0.01);
+    }
+    EXPECT_GT(earlyDx, 0);
+    EXPECT_GT(lateDx, earlyDx);
+    ::testing::Mock::VerifyAndClearExpectations(&mouse);
+
+    // 2. Returning to neutral stops immediately and resets velocity for next deflection.
+    ON_CALL(dev, MouseStickX()).WillByDefault(Return(7));
+    EXPECT_CALL(mouse, MoveRelative(_, _)).Times(0);
+    controller.Step(0.01);
+    ::testing::Mock::VerifyAndClearExpectations(&mouse);
+
+    // 3. Stepping from a lower level (11) to full deflection (15) ramps smoothly between levels.
+    ON_CALL(dev, MouseStickX()).WillByDefault(Return(11));
+    int steadyLowDx = 0;
+    EXPECT_CALL(mouse, MoveRelative(_, 0)).WillRepeatedly([&](int dx, int /*dy*/) {
+        steadyLowDx = dx;
+    });
+    for (int i = 0; i < 50; ++i) {
+        controller.Step(0.01);
+    }
+    ::testing::Mock::VerifyAndClearExpectations(&mouse);
+
+    ON_CALL(dev, MouseStickX()).WillByDefault(Return(15));
+    int firstStepUpDx = 0;
+    int laterStepUpDx = 0;
+    int stepIdx = 0;
+    EXPECT_CALL(mouse, MoveRelative(_, 0)).WillRepeatedly([&](int dx, int /*dy*/) {
+        if (stepIdx == 0) {
+            firstStepUpDx = dx;
+        }
+        laterStepUpDx = dx;
+    });
+    controller.Step(0.01);
+    stepIdx = 1;
+    for (int i = 0; i < 30; ++i) {
+        controller.Step(0.01);
+    }
+    EXPECT_GE(firstStepUpDx, steadyLowDx);
+    EXPECT_GT(laterStepUpDx, firstStepUpDx);
+    ::testing::Mock::VerifyAndClearExpectations(&mouse);
+
+    // 4. Disconnect resets smoothed velocity so reconnecting ramps from zero again.
+    connected = false;
+    controller.Step(0.01);
+    connected = true;
+    int reconnectEarlyDx = 0;
+    EXPECT_CALL(mouse, MoveRelative(_, 0)).WillRepeatedly([&](int dx, int /*dy*/) {
+        reconnectEarlyDx += dx;
+    });
+    for (int i = 0; i < 5; ++i) {
+        controller.Step(0.01);
+    }
+    EXPECT_EQ(reconnectEarlyDx, earlyDx);
 }
 
 } // namespace

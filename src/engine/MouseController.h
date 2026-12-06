@@ -74,6 +74,13 @@ public:
      */
     static double SpeedToPixelsPerSecond(int speed);
 
+    /**
+     * @brief Exponentially smooths normalized axis velocity toward targetNorm.
+     *        Returns 0.0 immediately when targetNorm == 0.0, and zeroes currentNorm
+     *        before ramping when the sign reverses.
+     */
+    static double SmoothAxisVelocity(double currentNorm, double targetNorm, double dtSeconds);
+
 private:
     void WorkerLoop();
 
@@ -89,6 +96,8 @@ private:
     bool m_rightHeld = false;
     double m_accumX = 0.0;
     double m_accumY = 0.0;
+    double m_currentNormX = 0.0;
+    double m_currentNormY = 0.0;
 
     std::thread m_workerThread;
 };

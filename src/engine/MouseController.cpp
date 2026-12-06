@@ -31,6 +31,7 @@ constexpr double kResponseExponent = 1.5;
 constexpr double kMinPixelsPerSec = 100.0;
 constexpr double kMaxPixelsPerSec = 1800.0;
 constexpr double kMaxStepDtSeconds = 0.05;
+constexpr double kVelocitySmoothingTauSeconds = 0.15;
 
 } // namespace
 
@@ -53,6 +54,8 @@ void MouseController::Start() {
     m_rightHeld = false;
     m_accumX = 0.0;
     m_accumY = 0.0;
+    m_currentNormX = 0.0;
+    m_currentNormY = 0.0;
     m_workerThread = std::thread(&MouseController::WorkerLoop, this);
 }
 
@@ -81,6 +84,8 @@ void MouseController::Stop() {
     }
     m_accumX = 0.0;
     m_accumY = 0.0;
+    m_currentNormX = 0.0;
+    m_currentNormY = 0.0;
     m_virtualMouse.Close();
 }
 
@@ -116,6 +121,8 @@ void MouseController::SetSettings(const aircraft::MouseSettings& settings) {
             }
             m_accumX = 0.0;
             m_accumY = 0.0;
+            m_currentNormX = 0.0;
+            m_currentNormY = 0.0;
             m_virtualMouse.Close();
         }
     }
@@ -198,6 +205,20 @@ double MouseController::SpeedToPixelsPerSecond(int speed) {
     return kMinPixelsPerSec + t * (kMaxPixelsPerSec - kMinPixelsPerSec);
 }
 
+double MouseController::SmoothAxisVelocity(double currentNorm, double targetNorm, double dtSeconds) {
+    if (targetNorm == 0.0) {
+        return 0.0;
+    }
+    if (currentNorm * targetNorm < 0.0) {
+        currentNorm = 0.0;
+    }
+    if (dtSeconds <= 0.0) {
+        return currentNorm;
+    }
+    const double alpha = 1.0 - std::exp(-dtSeconds / kVelocitySmoothingTauSeconds);
+    return currentNorm + (targetNorm - currentNorm) * alpha;
+}
+
 void MouseController::Step(double dtSeconds) {
     std::lock_guard<std::mutex> lock(m_mutex);
 
@@ -212,6 +233,8 @@ void MouseController::Step(double dtSeconds) {
         }
         m_accumX = 0.0;
         m_accumY = 0.0;
+        m_currentNormX = 0.0;
+        m_currentNormY = 0.0;
         if (m_virtualMouse.IsOpen()) {
             m_virtualMouse.Close();
         }
@@ -240,6 +263,8 @@ void MouseController::Step(double dtSeconds) {
         (void)m_device.DrainScrollWheelDelta();
         m_accumX = 0.0;
         m_accumY = 0.0;
+        m_currentNormX = 0.0;
+        m_currentNormY = 0.0;
         return;
     }
 
@@ -265,29 +290,39 @@ void MouseController::Step(double dtSeconds) {
         return;
     }
 
-    double normX = ComputeAxisNormalized(m_device.MouseStickX(), m_settings.deadzone, false);
-    double normY = ComputeAxisNormalized(m_device.MouseStickY(), m_settings.deadzone, false);
-    ApplyAxisRotation(normX, normY, m_settings.rotationDegrees);
+    double targetNormX = ComputeAxisNormalized(m_device.MouseStickX(), m_settings.deadzone, false);
+    double targetNormY = ComputeAxisNormalized(m_device.MouseStickY(), m_settings.deadzone, false);
+    ApplyAxisRotation(targetNormX, targetNormY, m_settings.rotationDegrees);
     if (m_settings.invertX) {
-        normX = -normX;
+        targetNormX = -targetNormX;
     }
     if (m_settings.invertY) {
-        normY = -normY;
+        targetNormY = -targetNormY;
     }
 
-    if (normX == 0.0) {
+    if (m_accumX * targetNormX < 0.0) {
         m_accumX = 0.0;
     }
-    if (normY == 0.0) {
+    if (m_accumY * targetNormY < 0.0) {
         m_accumY = 0.0;
     }
-    if (normX == 0.0 && normY == 0.0) {
+
+    m_currentNormX = SmoothAxisVelocity(m_currentNormX, targetNormX, clampedDt);
+    m_currentNormY = SmoothAxisVelocity(m_currentNormY, targetNormY, clampedDt);
+
+    if (m_currentNormX == 0.0) {
+        m_accumX = 0.0;
+    }
+    if (m_currentNormY == 0.0) {
+        m_accumY = 0.0;
+    }
+    if (m_currentNormX == 0.0 && m_currentNormY == 0.0) {
         return;
     }
 
     const double pxPerSec = SpeedToPixelsPerSecond(m_settings.speed);
-    m_accumX += normX * pxPerSec * clampedDt;
-    m_accumY += normY * pxPerSec * clampedDt;
+    m_accumX += m_currentNormX * pxPerSec * clampedDt;
+    m_accumY += m_currentNormY * pxPerSec * clampedDt;
 
     const int dx = static_cast<int>(std::trunc(m_accumX));
     const int dy = static_cast<int>(std::trunc(m_accumY));
