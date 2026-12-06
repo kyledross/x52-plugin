@@ -31,7 +31,7 @@ public:
     MOCK_METHOD(std::string, ConnectionError, (), (const, override));
     MOCK_METHOD(int, CurrentMode, (), (const, override));
     MOCK_METHOD(bool, IsPinkyShifted, (), (const, override));
-    MOCK_METHOD(bool, IsClutchPressed, (), (const, override));
+    MOCK_METHOD(bool, IsButtonInfoPressed, (), (const, override));
     MOCK_METHOD(uint8_t, MouseStickX, (), (const, override));
     MOCK_METHOD(uint8_t, MouseStickY, (), (const, override));
     MOCK_METHOD(bool, IsMouseClickPressed, (), (const, override));

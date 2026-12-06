@@ -34,7 +34,7 @@ adjust_dataref = adds a value to a dataref.  Requires the dataref and value (+/-
 
 Every group of mappings should be saved (and applied) under whatever Active Profile is being used in the simulator for the flight.  In this manner, if the user has chosed a profile in the X-Plane settings, then the same profile for the X-52 mappings will be used.
 
-There is a PDF in the knowledge directory in this project that explains how the display, clutch, and general operation works.  We should mimic that to the best that we can.  Refer to that manual as a guide for some of the behaviors.
+There is a PDF in the knowledge directory in this project that explains how the display, button info (clutch), and general operation works.  We should mimic that to the best that we can.  Refer to that manual as a guide for some of the behaviors.
 
 The plugin should also have a UI that allows the same adjustments for MFD brightness and LED colors.  I do not have the technical specs of how to control that, so you will need to do some research to find that.  Apparently these are well-documented on the web in other open source projects.
 

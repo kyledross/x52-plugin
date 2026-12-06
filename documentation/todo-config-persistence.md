@@ -41,7 +41,7 @@ Already in place and working as intended: temp-file + rename writes, save reject
 - Load path: `FindFileForAircraft` and `ListSavedAircraft` call `value("aircraft_relative_path", ...)` on every file in `mappings/`. One malformed file can therefore break loading for every aircraft. Calls originate from the flight loop, `XPLM_MSG_PLANE_LOADED`, and CEF bridge callbacks, so an exception likely terminates X-Plane.
 - `LoadOrCreateAircraft` calls `AircraftConfig::FromJson` unguarded.
 - Save path: `HandleSaveConfig` runs `AircraftConfig::FromJson` / `GlobalSettings::FromJson` on the UI payload. The UI normally sends correct types, but `NaN` serializes as `null`.
-- Same pattern in `ButtonMapping::FromJson`, `LedRule::FromJson`, and `GlobalSettings::FromJson` (e.g., `clutch.enabled: null`, `blink: null`, `dataref: null`).
+- Same pattern in `ButtonMapping::FromJson`, `LedRule::FromJson`, and `GlobalSettings::FromJson` (e.g., `button_info.enabled: null`, `blink: null`, `dataref: null`).
 
 **Recommendation.**
 

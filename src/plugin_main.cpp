@@ -66,7 +66,7 @@ bool gPrevMouseAvailable = false;
 std::string gPrevMouseError;
 int gPrevMode = 1;
 bool gPrevShifted = false;
-bool gPrevClutch = false;
+bool gPrevButtonInfo = false;
 bool gPrevUiVisible = false;
 int gLastAircraftPollFrame = -100;
 
@@ -96,7 +96,7 @@ void RefreshMfdDisplay() {
     }
     gPresenter->UpdateDisplay(
         gDevice->IsPinkyShifted(),
-        gEngine->IsClutchEngaged(),
+        gEngine->IsButtonInfoEngaged(),
         gEngine->ActiveAircraftConfig().aircraftName);
 }
 
@@ -252,6 +252,10 @@ float FlightLoopCallback(float inElapsedSinceLastCall,
 
     if (connected) {
         gPresenter->SyncClockAndDate(gGlobalSettings, *gXPlane, std::time(nullptr), justConnected);
+        if (gDevice->HasInputState() &&
+            !gEngine->ActiveAircraftConfig().aircraftRelativePath.empty()) {
+            gEngine->SyncMode(mode);
+        }
     }
 
     const auto events = gDevice->DrainEvents();
@@ -272,7 +276,7 @@ float FlightLoopCallback(float inElapsedSinceLastCall,
         }
 
         const auto action = gEngine->HandleButtonEvent(ev);
-        if (action.clutchStateChanged) {
+        if (action.buttonInfoStateChanged) {
             stateChanged = true;
             needMfdRefresh = true;
         }
@@ -283,8 +287,8 @@ float FlightLoopCallback(float inElapsedSinceLastCall,
         }
     }
 
-    const bool clutchEngaged = gEngine->IsClutchEngaged();
-    if (clutchEngaged != gPrevClutch) {
+    const bool buttonInfoEngaged = gEngine->IsButtonInfoEngaged();
+    if (buttonInfoEngaged != gPrevButtonInfo) {
         stateChanged = true;
         needMfdRefresh = true;
     }
@@ -293,7 +297,7 @@ float FlightLoopCallback(float inElapsedSinceLastCall,
         gPrevConnected = connected;
         gPrevMode = mode;
         gPrevShifted = shifted;
-        gPrevClutch = clutchEngaged;
+        gPrevButtonInfo = buttonInfoEngaged;
         needMfdRefresh = true;
 
         if (gBrowserWindow) {

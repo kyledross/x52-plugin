@@ -14,11 +14,11 @@
  * limitations under the License.
  */
 
-#include "engine/ClutchController.h"
+#include "engine/ButtonInfoController.h"
 
 namespace x52::engine {
 
-void ClutchController::Configure(bool enabled, bool latched) {
+void ButtonInfoController::Configure(bool enabled, bool latched) {
     m_enabled = enabled;
     m_latched = latched;
     if (!m_enabled) {
@@ -29,7 +29,7 @@ void ClutchController::Configure(bool enabled, bool latched) {
     }
 }
 
-bool ClutchController::HandleClutchEvent(bool pressed) {
+bool ButtonInfoController::HandleButtonInfoEvent(bool pressed) {
     if (!m_enabled) {
         m_pressed = pressed;
         return false;

@@ -259,7 +259,7 @@ TEST(MappingEngineTest, AdjustDataRefWithWrapWrapsBetweenLimitsAndRespectsEpsilo
     EXPECT_TRUE(engine.HandleButtonEvent({8, true, 1, false}).matched);
 }
 
-TEST(MappingEngineTest, SuppressesActionsWhenUiOpenOrClutchEngaged) {
+TEST(MappingEngineTest, SuppressesActionsWhenUiOpenOrButtonInfoEngaged) {
     NiceMock<x52::testing::MockXPlaneApi> xp;
     MappingEngine engine(xp);
 
@@ -279,68 +279,68 @@ TEST(MappingEngineTest, SuppressesActionsWhenUiOpenOrClutchEngaged) {
     engine.SetAircraftConfig(cfg);
 
     aircraft::GlobalSettings gs;
-    gs.clutchEnabled = true;
-    gs.clutchLatched = true;
+    gs.buttonInfoEnabled = true;
+    gs.buttonInfoLatched = true;
     engine.SetGlobalSettings(gs);
 
-    // Hold command, then engage latched Clutch -> CommandEnd should fire immediately.
+    // Hold command, then engage latched Button Info -> CommandEnd should fire immediately.
     EXPECT_CALL(xp, FindCommand("sim/test/trig")).WillRepeatedly(Return(&cmdHoldToken));
     EXPECT_CALL(xp, CommandBegin(&cmdHoldToken)).Times(1);
     EXPECT_CALL(xp, CommandEnd(&cmdHoldToken)).Times(1);
     engine.HandleButtonEvent({0, true, 1, false});
 
-    const auto clutchOn = engine.HandleButtonEvent({static_cast<int>(X52Button::Clutch), true, 1, false});
-    EXPECT_TRUE(clutchOn.clutchStateChanged);
-    EXPECT_TRUE(engine.IsClutchEngaged());
-    engine.HandleButtonEvent({static_cast<int>(X52Button::Clutch), false, 1, false});
+    const auto buttonInfoOn = engine.HandleButtonEvent({static_cast<int>(X52Button::ButtonInfo), true, 1, false});
+    EXPECT_TRUE(buttonInfoOn.buttonInfoStateChanged);
+    EXPECT_TRUE(engine.IsButtonInfoEngaged());
+    engine.HandleButtonEvent({static_cast<int>(X52Button::ButtonInfo), false, 1, false});
 
-    // While Clutch is engaged, pressing button 0 previews description without calling CommandBegin.
+    // While Button Info is engaged, pressing button 0 previews description without calling CommandBegin.
     EXPECT_CALL(xp, CommandBegin(_)).Times(0);
     const auto preview = engine.HandleButtonEvent({0, true, 1, false});
     EXPECT_TRUE(preview.matched);
     EXPECT_EQ(preview.mfdDescription, "Trigger Hold");
 
-    // Disengage latched Clutch, then test UI suppression.
-    engine.HandleButtonEvent({static_cast<int>(X52Button::Clutch), true, 1, false});
-    EXPECT_FALSE(engine.IsClutchEngaged());
+    // Disengage latched Button Info, then test UI suppression.
+    engine.HandleButtonEvent({static_cast<int>(X52Button::ButtonInfo), true, 1, false});
+    EXPECT_FALSE(engine.IsButtonInfoEngaged());
 
     engine.SetUiSuppressed(true);
     EXPECT_CALL(xp, CommandBegin(_)).Times(0);
     const auto suppressed = engine.HandleButtonEvent({0, true, 1, false});
     EXPECT_FALSE(suppressed.matched);
 
-    const auto suppressedClutch =
-        engine.HandleButtonEvent({static_cast<int>(X52Button::Clutch), true, 1, false});
-    EXPECT_FALSE(suppressedClutch.clutchStateChanged);
-    EXPECT_FALSE(engine.IsClutchEngaged());
+    const auto suppressedButtonInfo =
+        engine.HandleButtonEvent({static_cast<int>(X52Button::ButtonInfo), true, 1, false});
+    EXPECT_FALSE(suppressedButtonInfo.buttonInfoStateChanged);
+    EXPECT_FALSE(engine.IsButtonInfoEngaged());
 }
 
-TEST(MappingEngineTest, MomentaryClutchAndLatchedToMomentaryTransitionDisengagesCleanly) {
+TEST(MappingEngineTest, MomentaryButtonInfoAndLatchedToMomentaryTransitionDisengagesCleanly) {
     NiceMock<x52::testing::MockXPlaneApi> xp;
     MappingEngine engine(xp);
 
     aircraft::GlobalSettings gs;
-    gs.clutchEnabled = true;
-    gs.clutchLatched = false;
+    gs.buttonInfoEnabled = true;
+    gs.buttonInfoLatched = false;
     engine.SetGlobalSettings(gs);
 
     // Momentary press engages, release disengages
-    EXPECT_TRUE(engine.HandleButtonEvent({static_cast<int>(X52Button::Clutch), true, 1, false}).clutchStateChanged);
-    EXPECT_TRUE(engine.IsClutchEngaged());
-    EXPECT_TRUE(engine.HandleButtonEvent({static_cast<int>(X52Button::Clutch), false, 1, false}).clutchStateChanged);
-    EXPECT_FALSE(engine.IsClutchEngaged());
+    EXPECT_TRUE(engine.HandleButtonEvent({static_cast<int>(X52Button::ButtonInfo), true, 1, false}).buttonInfoStateChanged);
+    EXPECT_TRUE(engine.IsButtonInfoEngaged());
+    EXPECT_TRUE(engine.HandleButtonEvent({static_cast<int>(X52Button::ButtonInfo), false, 1, false}).buttonInfoStateChanged);
+    EXPECT_FALSE(engine.IsButtonInfoEngaged());
 
     // Switch to latched, engage and release physical button
-    gs.clutchLatched = true;
+    gs.buttonInfoLatched = true;
     engine.SetGlobalSettings(gs);
-    engine.HandleButtonEvent({static_cast<int>(X52Button::Clutch), true, 1, false});
-    engine.HandleButtonEvent({static_cast<int>(X52Button::Clutch), false, 1, false});
-    ASSERT_TRUE(engine.IsClutchEngaged());
+    engine.HandleButtonEvent({static_cast<int>(X52Button::ButtonInfo), true, 1, false});
+    engine.HandleButtonEvent({static_cast<int>(X52Button::ButtonInfo), false, 1, false});
+    ASSERT_TRUE(engine.IsButtonInfoEngaged());
 
-    // Switching settings back to momentary while button is not held must disengage Clutch
-    gs.clutchLatched = false;
+    // Switching settings back to momentary while button is not held must disengage Button Info
+    gs.buttonInfoLatched = false;
     engine.SetGlobalSettings(gs);
-    EXPECT_FALSE(engine.IsClutchEngaged());
+    EXPECT_FALSE(engine.IsButtonInfoEngaged());
 }
 
 TEST(MappingEngineTest, CachesCommandAndDataRefHandlesAndRetriesUnresolvedAfterNotification) {
@@ -396,6 +396,103 @@ TEST(MappingEngineTest, CachesCommandAndDataRefHandlesAndRetriesUnresolvedAfterN
     engine.HandleButtonEvent({3, true, 1, false}); // uses cached dataref handle
 }
 
+TEST(MappingEngineTest, SyncModeFiresEnterOnStartupAndLeaveBeforeEnterOnTransition) {
+    NiceMock<x52::testing::MockXPlaneApi> xp;
+    MappingEngine engine(xp);
+
+    int cmdM2Enter = 1;
+    int cmdM2Leave = 2;
+    int cmdM3Enter = 3;
+
+    aircraft::AircraftConfig cfg;
+    cfg.aircraftRelativePath = "Aircraft/Test.acf";
+    cfg.ModeAction(1).enterCommand = "   "; // whitespace-only is ignored silently
+    cfg.ModeAction(2).enterCommand = "sim/mode2/enter";
+    cfg.ModeAction(2).leaveCommand = "sim/mode2/leave";
+    cfg.ModeAction(3).enterCommand = "sim/mode3/enter";
+    engine.SetAircraftConfig(cfg);
+
+    ON_CALL(xp, FindCommand("sim/mode2/enter")).WillByDefault(Return(&cmdM2Enter));
+    ON_CALL(xp, FindCommand("sim/mode2/leave")).WillByDefault(Return(&cmdM2Leave));
+    ON_CALL(xp, FindCommand("sim/mode3/enter")).WillByDefault(Return(&cmdM3Enter));
+
+    // Initial sync in Mode 2 fires only Mode 2 enter command.
+    EXPECT_CALL(xp, CommandOnce(&cmdM2Enter)).Times(1);
+    engine.SyncMode(2);
+    // Repeated sync in the same mode is a no-op.
+    engine.SyncMode(2);
+    ::testing::Mock::VerifyAndClearExpectations(&xp);
+
+    // Transitioning 2 -> 3 fires Mode 2 leave strictly before Mode 3 enter.
+    {
+        ::testing::InSequence seq;
+        EXPECT_CALL(xp, CommandOnce(&cmdM2Leave)).Times(1);
+        EXPECT_CALL(xp, CommandOnce(&cmdM3Enter)).Times(1);
+    }
+    engine.SyncMode(3);
+    ::testing::Mock::VerifyAndClearExpectations(&xp);
+
+    // Transitioning 3 -> 1 with missing Mode 3 leave and empty Mode 1 enter is a no-op.
+    EXPECT_CALL(xp, CommandOnce(_)).Times(0);
+    engine.SyncMode(1);
+}
+
+TEST(MappingEngineTest, SyncModeHandlesMissingCommandsSuppressionAndConfigReset) {
+    NiceMock<x52::testing::MockXPlaneApi> xp;
+    MappingEngine engine(xp);
+
+    int cmdM1Enter = 1;
+    int cmdM2Enter = 2;
+
+    aircraft::AircraftConfig cfg;
+    cfg.aircraftRelativePath = "Aircraft/Test.acf";
+    cfg.ModeAction(1).enterCommand = "sim/mode1/enter";
+    cfg.ModeAction(1).leaveCommand = "sim/missing/leave";
+    cfg.ModeAction(2).enterCommand = "sim/mode2/enter";
+    engine.SetAircraftConfig(cfg);
+
+    ON_CALL(xp, FindCommand("sim/mode1/enter")).WillByDefault(Return(&cmdM1Enter));
+    ON_CALL(xp, FindCommand("sim/missing/leave")).WillByDefault(Return(nullptr));
+    ON_CALL(xp, FindCommand("sim/mode2/enter")).WillByDefault(Return(&cmdM2Enter));
+
+    // Initial sync in Mode 1.
+    EXPECT_CALL(xp, CommandOnce(&cmdM1Enter)).Times(1);
+    engine.SyncMode(1);
+
+    // Missing leave command logs error, then still fires Mode 2 enter command.
+    EXPECT_CALL(xp, LogError("Command not found: sim/missing/leave")).Times(1);
+    EXPECT_CALL(xp, CommandOnce(&cmdM2Enter)).Times(1);
+    engine.SyncMode(2);
+    ::testing::Mock::VerifyAndClearExpectations(&xp);
+
+    // SetAircraftConfig(..., false) preserves active mode so SyncMode(2) does not re-fire.
+    engine.SetAircraftConfig(cfg, false);
+    EXPECT_CALL(xp, CommandOnce(_)).Times(0);
+    engine.SyncMode(2);
+
+    // SetAircraftConfig(..., true) resets active mode so SyncMode(2) fires enter again.
+    engine.SetAircraftConfig(cfg, true);
+    EXPECT_CALL(xp, CommandOnce(&cmdM2Enter)).Times(1);
+    engine.SyncMode(2);
+    ::testing::Mock::VerifyAndClearExpectations(&xp);
+
+    // UI suppression and engaged Button Info suppress mode transition commands without replaying later.
+    engine.SetUiSuppressed(true);
+    EXPECT_CALL(xp, CommandOnce(_)).Times(0);
+    engine.SyncMode(1);
+    engine.SetUiSuppressed(false);
+    engine.SyncMode(1); // already in Mode 1
+
+    aircraft::GlobalSettings gs{};
+    gs.buttonInfoEnabled = true;
+    gs.buttonInfoLatched = true;
+    engine.SetGlobalSettings(gs);
+    engine.HandleButtonEvent({static_cast<int>(X52Button::ButtonInfo), true, 1, false});
+    ASSERT_TRUE(engine.IsButtonInfoEngaged());
+    EXPECT_CALL(xp, CommandOnce(_)).Times(0);
+    engine.SyncMode(2);
+}
+
 TEST(MfdPresenterTest, FormatsDisplayAndDeduplicatesClockSync) {
     NiceMock<x52::testing::MockX52Device> dev;
     NiceMock<x52::testing::MockXPlaneApi> xp;
@@ -416,7 +513,7 @@ TEST(MfdPresenterTest, FormatsDisplayAndDeduplicatesClockSync) {
 
     EXPECT_CALL(dev, SetMfdLine(0, "Cessna Skyhawk (")).Times(1);
     EXPECT_CALL(dev, SetMfdLine(1, "Landing Gear Up")).Times(1);
-    EXPECT_CALL(dev, SetMfdLine(2, "[Clutch]")).Times(1);
+    EXPECT_CALL(dev, SetMfdLine(2, "[Button Info]")).Times(1);
     EXPECT_CALL(dev, SetShiftIndicator(false)).Times(1);
     EXPECT_CALL(dev, SetBlinkIndicator(true)).Times(1);
 

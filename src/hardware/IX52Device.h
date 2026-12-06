@@ -62,7 +62,7 @@ struct X52HardwareOutputState {
         X52LedColor::Green, // Pov2
         X52LedColor::Green, // FireD
         X52LedColor::Green, // FireE
-        X52LedColor::Green, // Clutch
+        X52LedColor::Green, // ButtonInfo
         X52LedColor::On,    // Throttle
         X52LedColor::Green, // T1T2
         X52LedColor::Green, // T3T4
@@ -85,10 +85,11 @@ public:
     virtual void Stop() = 0;
 
     virtual bool IsConnected() const = 0;
+    virtual bool HasInputState() const { return IsConnected(); }
     virtual std::string ConnectionError() const { return {}; }
     virtual int CurrentMode() const = 0;
     virtual bool IsPinkyShifted() const = 0;
-    virtual bool IsClutchPressed() const = 0;
+    virtual bool IsButtonInfoPressed() const = 0;
     virtual uint8_t MouseStickX() const { return kMouseAxisCenter; }
     virtual uint8_t MouseStickY() const { return kMouseAxisCenter; }
     virtual bool IsMouseClickPressed() const { return false; }

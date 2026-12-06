@@ -45,7 +45,7 @@ public:
     void Update(float elapsedSec);
 
     void UpdateDisplay(bool shifted,
-                       bool clutchActive,
+                       bool buttonInfoActive,
                        std::string_view aircraftName);
 
     void ShowAction(std::string_view description,

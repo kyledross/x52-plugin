@@ -194,7 +194,7 @@ std::array<X52LedColor, kLedCount> DefaultLedColors() {
         X52LedColor::Green, // Pov2
         X52LedColor::Green, // FireD
         X52LedColor::Green, // FireE
-        X52LedColor::Green, // Clutch
+        X52LedColor::Green, // ButtonInfo
         X52LedColor::On,    // Throttle
         X52LedColor::Green, // T1T2
         X52LedColor::Green, // T3T4
@@ -227,16 +227,31 @@ nlohmann::json ModeLedConfig::ToJson() const {
     return out;
 }
 
+namespace {
+
+const nlohmann::json* FindLedEntry(const nlohmann::json& obj, X52LedId ledId) {
+    const std::string key(LedKeyName(ledId));
+    if (obj.contains(key)) {
+        return &obj[key];
+    }
+    if (ledId == X52LedId::ButtonInfo && obj.contains("clutch")) {
+        return &obj["clutch"];
+    }
+    return nullptr;
+}
+
+} // namespace
+
 ModeLedConfig ModeLedConfig::FromJson(const nlohmann::json& j) {
     ModeLedConfig modeCfg;
     if (j.contains("states") && j["states"].is_object()) {
         const auto& statesObj = j["states"];
         for (std::size_t i = 0; i < kLedCount; ++i) {
             const auto ledId = static_cast<X52LedId>(i);
-            const std::string key(LedKeyName(ledId));
-            if (statesObj.contains(key) && statesObj[key].is_string()) {
+            const nlohmann::json* entry = FindLedEntry(statesObj, ledId);
+            if (entry != nullptr && entry->is_string()) {
                 X52LedColor color = modeCfg.states[i];
-                if (ParseLedColorName(statesObj[key].get<std::string>(), color)) {
+                if (ParseLedColorName(entry->get<std::string>(), color)) {
                     modeCfg.states[i] = SanitizeLedColor(ledId, color);
                 }
             }
@@ -247,9 +262,9 @@ ModeLedConfig ModeLedConfig::FromJson(const nlohmann::json& j) {
         const auto& rulesObj = j["rules"];
         for (std::size_t i = 0; i < kLedCount; ++i) {
             const auto ledId = static_cast<X52LedId>(i);
-            const std::string key(LedKeyName(ledId));
-            if (rulesObj.contains(key) && rulesObj[key].is_array()) {
-                for (const auto& item : rulesObj[key]) {
+            const nlohmann::json* entry = FindLedEntry(rulesObj, ledId);
+            if (entry != nullptr && entry->is_array()) {
+                for (const auto& item : *entry) {
                     if (item.is_object()) {
                         modeCfg.rules[i].push_back(LedRule::FromJson(item, ledId));
                     }
@@ -258,6 +273,24 @@ ModeLedConfig ModeLedConfig::FromJson(const nlohmann::json& j) {
         }
     }
     return modeCfg;
+}
+
+nlohmann::json ModeActionConfig::ToJson() const {
+    return nlohmann::json{
+        {"enter_command", enterCommand},
+        {"leave_command", leaveCommand},
+    };
+}
+
+ModeActionConfig ModeActionConfig::FromJson(const nlohmann::json& j) {
+    ModeActionConfig cfg;
+    if (j.contains("enter_command") && j["enter_command"].is_string()) {
+        cfg.enterCommand = j["enter_command"].get<std::string>();
+    }
+    if (j.contains("leave_command") && j["leave_command"].is_string()) {
+        cfg.leaveCommand = j["leave_command"].get<std::string>();
+    }
+    return cfg;
 }
 
 std::array<X52LedColor, kLedCount> AircraftConfig::DefaultLedColors() {
@@ -280,6 +313,14 @@ const ModeLedConfig& AircraftConfig::LedMode(int mode) const {
     return ledModes[ModeIndex(mode)];
 }
 
+ModeActionConfig& AircraftConfig::ModeAction(int mode) {
+    return modeActions[ModeIndex(mode)];
+}
+
+const ModeActionConfig& AircraftConfig::ModeAction(int mode) const {
+    return modeActions[ModeIndex(mode)];
+}
+
 const ButtonMapping* AircraftConfig::FindMapping(int button, int mode, bool shifted) const {
     for (const auto& entry : mappings) {
         if (entry.button == button && entry.mode == mode && entry.shifted == shifted) {
@@ -290,9 +331,12 @@ const ButtonMapping* AircraftConfig::FindMapping(int button, int mode, bool shif
 }
 
 nlohmann::json AircraftConfig::ToJson() const {
-    nlohmann::json modesJson = nlohmann::json::object();
+    nlohmann::json ledModesJson = nlohmann::json::object();
+    nlohmann::json modeActionsJson = nlohmann::json::object();
     for (int mode = 1; mode <= kModeCount; ++mode) {
-        modesJson[std::to_string(mode)] = LedMode(mode).ToJson();
+        const std::string modeKey = std::to_string(mode);
+        ledModesJson[modeKey] = LedMode(mode).ToJson();
+        modeActionsJson[modeKey] = ModeAction(mode).ToJson();
     }
 
     nlohmann::json mappingList = nlohmann::json::array();
@@ -302,7 +346,7 @@ nlohmann::json AircraftConfig::ToJson() const {
 
     nlohmann::json ledsJson = {
         {"brightness", ledBrightness},
-        {"modes", std::move(modesJson)},
+        {"modes", std::move(ledModesJson)},
     };
 
     return nlohmann::json{
@@ -311,6 +355,7 @@ nlohmann::json AircraftConfig::ToJson() const {
         {"aircraft_name", aircraftName},
         {"mfd", {{"brightness", mfdBrightness}}},
         {"leds", std::move(ledsJson)},
+        {"modes", std::move(modeActionsJson)},
         {"mappings", mappingList},
     };
 }
@@ -346,10 +391,10 @@ AircraftConfig AircraftConfig::FromJson(const nlohmann::json& j) {
                 std::array<X52LedColor, kLedCount> legacyStates = DefaultLedColors();
                 for (std::size_t i = 0; i < kLedCount; ++i) {
                     const auto ledId = static_cast<X52LedId>(i);
-                    const std::string key(LedKeyName(ledId));
-                    if (ledsObj["states"].contains(key) && ledsObj["states"][key].is_string()) {
+                    const nlohmann::json* entry = FindLedEntry(ledsObj["states"], ledId);
+                    if (entry != nullptr && entry->is_string()) {
                         X52LedColor color = legacyStates[i];
-                        if (ParseLedColorName(ledsObj["states"][key].get<std::string>(), color)) {
+                        if (ParseLedColorName(entry->get<std::string>(), color)) {
                             legacyStates[i] = SanitizeLedColor(ledId, color);
                         }
                     }
@@ -362,9 +407,9 @@ AircraftConfig AircraftConfig::FromJson(const nlohmann::json& j) {
             if (ledsObj.contains("rules") && ledsObj["rules"].is_object()) {
                 for (std::size_t i = 0; i < kLedCount; ++i) {
                     const auto ledId = static_cast<X52LedId>(i);
-                    const std::string key(LedKeyName(ledId));
-                    if (ledsObj["rules"].contains(key) && ledsObj["rules"][key].is_array()) {
-                        for (const auto& item : ledsObj["rules"][key]) {
+                    const nlohmann::json* entry = FindLedEntry(ledsObj["rules"], ledId);
+                    if (entry != nullptr && entry->is_array()) {
+                        for (const auto& item : *entry) {
                             if (!item.is_object()) {
                                 continue;
                             }
@@ -379,6 +424,16 @@ AircraftConfig AircraftConfig::FromJson(const nlohmann::json& j) {
                         }
                     }
                 }
+            }
+        }
+    }
+
+    if (j.contains("modes") && j["modes"].is_object()) {
+        const auto& modesObj = j["modes"];
+        for (int mode = 1; mode <= kModeCount; ++mode) {
+            const std::string modeKey = std::to_string(mode);
+            if (modesObj.contains(modeKey) && modesObj[modeKey].is_object()) {
+                cfg.ModeAction(mode) = ModeActionConfig::FromJson(modesObj[modeKey]);
             }
         }
     }
@@ -473,9 +528,9 @@ int SanitizeMouseRotationDegrees(int degrees) {
 nlohmann::json GlobalSettings::ToJson() const {
     return nlohmann::json{
         {"schema_version", schemaVersion},
-        {"clutch", {
-            {"enabled", clutchEnabled},
-            {"latched", clutchLatched},
+        {"button_info", {
+            {"enabled", buttonInfoEnabled},
+            {"latched", buttonInfoLatched},
         }},
         {"clock", {
             {"source", ClockSourceName(clockSource)},
@@ -505,9 +560,15 @@ GlobalSettings GlobalSettings::FromJson(const nlohmann::json& j) {
     GlobalSettings s;
     s.schemaVersion = j.value("schema_version", kConfigSchemaVersion);
 
-    if (j.contains("clutch") && j["clutch"].is_object()) {
-        s.clutchEnabled = j["clutch"].value("enabled", true);
-        s.clutchLatched = j["clutch"].value("latched", false);
+    const nlohmann::json* buttonInfoObj = nullptr;
+    if (j.contains("button_info") && j["button_info"].is_object()) {
+        buttonInfoObj = &j["button_info"];
+    } else if (j.contains("clutch") && j["clutch"].is_object()) {
+        buttonInfoObj = &j["clutch"];
+    }
+    if (buttonInfoObj != nullptr) {
+        s.buttonInfoEnabled = buttonInfoObj->value("enabled", true);
+        s.buttonInfoLatched = buttonInfoObj->value("latched", false);
     }
 
     if (j.contains("clock") && j["clock"].is_object()) {

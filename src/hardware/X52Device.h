@@ -52,10 +52,11 @@ public:
     void Stop() override;
 
     bool IsConnected() const override;
+    bool HasInputState() const override;
     std::string ConnectionError() const override;
     int CurrentMode() const override;
     bool IsPinkyShifted() const override;
-    bool IsClutchPressed() const override;
+    bool IsButtonInfoPressed() const override;
     uint8_t MouseStickX() const override;
     uint8_t MouseStickY() const override;
     bool IsMouseClickPressed() const override;
@@ -101,11 +102,12 @@ private:
 
     std::atomic<bool> m_running{false};
     std::atomic<bool> m_hidConnected{false};
+    std::atomic<bool> m_hasInputState{false};
     std::atomic<bool> m_usbConnected{false};
     std::atomic<bool> m_usbDevicePresent{false};
     std::atomic<int> m_currentMode{1};
     std::atomic<bool> m_pinkyShifted{false};
-    std::atomic<bool> m_clutchPressed{false};
+    std::atomic<bool> m_buttonInfoPressed{false};
     std::atomic<uint8_t> m_mouseX{kMouseAxisCenter};
     std::atomic<uint8_t> m_mouseY{kMouseAxisCenter};
     std::atomic<bool> m_mouseClickPressed{false};

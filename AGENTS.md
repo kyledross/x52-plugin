@@ -7,7 +7,7 @@
 - `src/hardware/` — X52 Pro USB/HID protocol definitions, report parsing, EP0 control transfer builders, and background device I/O (`X52Protocol`, `IX52Device`, `X52Device`).
 - `src/aircraft/` — Aircraft identity detection, JSON config models (`AircraftConfig`, `GlobalSettings`), and persistence (`ConfigRepository`).
 - `src/catalog/` — Command and DataRef indexing and search (`SimulatorCatalog`).
-- `src/engine/` — Button mapping execution (`MappingEngine`), clutch state (`ClutchController`), MFD presentation (`MfdPresenter`), and LED rule/identify controller (`LedController`).
+- `src/engine/` — Button mapping execution (`MappingEngine`), button info state (`ButtonInfoController`), MFD presentation (`MfdPresenter`), and LED rule/identify controller (`LedController`).
 - `src/ui/` — XPLM440 CEF browser window (`BrowserWindow`) and JSON bridge (`BrowserBridge`).
 - `src/xplane/` — X-Plane SDK abstraction (`IXPlaneApi`, `XPlaneApiImpl`).
 - `ui/` — Frontend assets (`index.html`, `app.js`, `style.css`) loaded by the in-sim browser window.

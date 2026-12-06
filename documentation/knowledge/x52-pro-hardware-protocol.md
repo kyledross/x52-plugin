@@ -110,7 +110,7 @@ The 0-indexed bit positions in bytes `8..12` align with X-Plane's Linux `.joy` n
 | `27` | Mode 1 | Stick | 3-position rotary switch |
 | `28` | Mode 2 | Stick | 3-position rotary switch |
 | `29` | Mode 3 | Stick | 3-position rotary switch |
-| `30` | Clutch (`i`) | Throttle | Standard button on Linux; software implements Clutch safe-mode |
+| `30` | Button Info (`i`) | Throttle | Standard button on Linux; software implements Button Info safe-mode |
 | `31` | MFD Function | Throttle | Left MFD wheel press; toggles Time / Stopwatch locally in firmware (reserved by plugin) |
 | `32` | MFD Start/Stop | Throttle | Operates Stopwatch / Clock zone up locally in firmware (reserved by plugin) |
 | `33` | MFD Reset | Throttle | Operates Stopwatch reset / Clock zone down locally in firmware (reserved by plugin) |
@@ -124,7 +124,7 @@ The 0-indexed bit positions in bytes `8..12` align with X-Plane's Linux `.joy` n
 - **Mode Selector Transient Zero:** While rotating the 3-position mode switch between detents, all three bits (`27`, `28`, `29`) can briefly read `0`. Software should retain the last valid mode (`1`, `2`, or `3`) whenever none of the three bits is set.
 - **Two-Stage Trigger:** Pulling Trigger Stage 2 (`14`) keeps Stage 1 (`0`) depressed.
 - **Cardinal Hat Bits vs. Main POV 1:** POV 2 (`19..22`) and Throttle Hat (`23..26`) report as 4 cardinal button bits (diagonals assert 2 bits simultaneously), whereas Main POV 1 is reported as an 8-direction enum (`0..8`) in byte `13`. Main POV 1 is left mapped directly in X-Plane and intentionally ignored by this plugin.
-- **Pinky & Clutch on Linux:** Neither Pinky (`5`) nor Clutch (`30`) intercepts reports in hardware/kernel on Linux; both appear as normal button bits, so shift-layer and clutch safe-mode behavior must be implemented in plugin logic.
+- **Pinky & Button Info on Linux:** Neither Pinky (`5`) nor Button Info (`30`) intercepts reports in hardware/kernel on Linux; both appear as normal button bits, so shift-layer and Button Info safe-mode behavior must be implemented in plugin logic.
 
 ---
 
@@ -138,7 +138,7 @@ All commands below use `bmRequestType = 0x40`, `bRequest = 0x91`, `wLength = 0`,
 | :---: | :--- | :--- |
 | `0xb1` | Set MFD Brightness | `0..128` (`0` = off, `128` = max) |
 | `0xb2` | Set LED Brightness | `0..128` (`0` = off, `128` = max) |
-| `0xb4` | Blink Clutch & POV LEDs | `0x51` = blink ON, `0x50` = blink OFF |
+| `0xb4` | Blink Button Info & POV LEDs | `0x51` = blink ON, `0x50` = blink OFF |
 | `0xb8` | Set Individual LED State | `(led_id << 8) \| (on ? 1 : 0)` |
 | `0xd1` | Write MFD Line 1 (2 chars) | `(char_odd << 8) \| char_even` (little-endian pair) |
 | `0xd2` | Write MFD Line 2 (2 chars) | `(char_odd << 8) \| char_even` |
@@ -175,7 +175,7 @@ The X52 Pro LEDs are **not RGB-addressable**:
 | **T3 / T4** | Off / Red / Amber / Green | `0x0c` | `0x0d` |
 | **T5 / T6** | Off / Red / Amber / Green | `0x0e` | `0x0f` |
 | **POV 2** | Off / Red / Amber / Green | `0x10` | `0x11` |
-| **Clutch (`i`)** | Off / Red / Amber / Green | `0x12` | `0x13` |
+| **Button Info (`i`)** | Off / Red / Amber / Green | `0x12` | `0x13` |
 | **Throttle** | On / Off | `0x14` | — |
 
 ### MFD Text & Display Behavior
@@ -189,7 +189,7 @@ The X52 Pro LEDs are **not RGB-addressable**:
   - **Active aircraft loaded:**
     - **Line 1:** Active aircraft friendly name (`acf_ui_name`, horizontally scrolled when wider than 16 characters)
     - **Line 2:** Transient status (`Ready`, `Config Saved`) or pressed button `Description` (or `Unmapped`), auto-clearing once the button is released, at least 4 seconds have elapsed, and (for messages wider than 16 characters) one full scroll cycle including the 2-second end halt has completed
-    - **Line 3:** `[Clutch]` when clutch mode is engaged; blank otherwise
+    - **Line 3:** `[Button Info]` when Button Info mode is engaged; blank otherwise
 - The **MODE `1` / `2` / `3`** indicator at the top of the MFD is controlled in hardware by the rotary switch; the **`SHIFT`** indicator is controlled by software via `0xfd`.
 - The **Clock / Date / Stopwatch** section at the bottom of the MFD runs in controller firmware once initialized (`0xc0`–`0xc8`), synchronized on connect and on minute rollover.
 

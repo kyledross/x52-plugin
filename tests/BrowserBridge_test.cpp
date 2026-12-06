@@ -106,7 +106,7 @@ TEST_F(BrowserBridgeTest, HandlesPreviewSaveDiscardAndCopyFrom) {
     EXPECT_FALSE(initJson["buttons"][static_cast<std::size_t>(X52Button::C)].contains("led"));
     EXPECT_EQ(initJson["buttons"][static_cast<std::size_t>(X52Button::T1)]["led"], "t1_t2");
     EXPECT_EQ(initJson["buttons"][static_cast<std::size_t>(X52Button::Pov2N)]["led"], "pov_2");
-    EXPECT_EQ(initJson["buttons"][static_cast<std::size_t>(X52Button::Clutch)]["led"], "clutch");
+    EXPECT_EQ(initJson["buttons"][static_cast<std::size_t>(X52Button::ButtonInfo)]["led"], "button_info");
     EXPECT_TRUE(initJson["buttons"][static_cast<std::size_t>(X52Button::MfdFunction)]["firmwareReserved"].get<bool>());
     EXPECT_TRUE(initJson["buttons"][static_cast<std::size_t>(X52Button::MfdStartStop)]["firmwareReserved"].get<bool>());
     EXPECT_TRUE(initJson["buttons"][static_cast<std::size_t>(X52Button::MfdReset)]["firmwareReserved"].get<bool>());
@@ -152,7 +152,7 @@ TEST_F(BrowserBridgeTest, HandlesPreviewSaveDiscardAndCopyFrom) {
     nlohmann::json saveReq = {
         {"aircraftConfig", copyRes["aircraftConfig"]},
         {"globalSettings", {
-            {"clutch", {{"enabled", true}, {"latched", true}}},
+            {"button_info", {{"enabled", true}, {"latched", true}}},
             {"clock", {{"source", "system"}, {"date_format", "DDMMYY"}}},
         }},
     };
@@ -161,7 +161,7 @@ TEST_F(BrowserBridgeTest, HandlesPreviewSaveDiscardAndCopyFrom) {
     EXPECT_CALL(dev, SetMfdLine(1, "Config Saved")).Times(1);
     const auto saveRes = nlohmann::json::parse(bridge.HandleSaveConfig(saveReq.dump()));
     EXPECT_TRUE(saveRes["ok"].get<bool>());
-    EXPECT_TRUE(globalSettings.clutchLatched);
+    EXPECT_TRUE(globalSettings.buttonInfoLatched);
     EXPECT_EQ(globalSettings.dateFormat, X52DateFormat::DDMMYY);
     ::testing::Mock::VerifyAndClearExpectations(&dev);
 
@@ -725,6 +725,72 @@ TEST_F(BrowserBridgeTest, BuildInitialStateEventIncludesFullStateAndButtonMetada
     EXPECT_EQ(evt["leds"].size(), kLedCount);
     EXPECT_TRUE(evt["catalogStats"].contains("commands"));
     EXPECT_TRUE(evt["catalogStats"].contains("dataRefs"));
+}
+
+TEST_F(BrowserBridgeTest, RoundTripsModeCommandsAndPreservesActiveModeOnSave) {
+    NiceMock<x52::testing::MockX52Device> dev;
+    NiceMock<x52::testing::MockXPlaneApi> xp;
+
+    ON_CALL(dev, IsConnected()).WillByDefault(Return(true));
+    ON_CALL(dev, CurrentMode()).WillByDefault(Return(1));
+
+    int cmdEnter = 1;
+    ON_CALL(xp, FindCommand("sim/mode1/enter")).WillByDefault(Return(&cmdEnter));
+
+    aircraft::ConfigRepository repo(m_tempDir);
+    aircraft::GlobalSettings globalSettings = repo.LoadGlobalSettings();
+
+    auto donor = repo.LoadOrCreateAircraft("Aircraft/DonorMode.acf", "Donor Mode");
+    donor.ModeAction(1).enterCommand = "sim/mode1/enter";
+    donor.ModeAction(1).leaveCommand = "sim/mode1/leave";
+    donor.ModeAction(2).enterCommand = "sim/mode2/enter";
+    ASSERT_TRUE(repo.SaveAircraft(donor));
+
+    auto activeCfg = repo.LoadOrCreateAircraft("Aircraft/ActiveMode.acf", "Active Mode");
+    activeCfg.ModeAction(1).enterCommand = "sim/mode1/enter";
+    ASSERT_TRUE(repo.SaveAircraft(activeCfg));
+
+    engine::MappingEngine engine(xp);
+    engine.SetAircraftConfig(activeCfg);
+    engine.SetGlobalSettings(globalSettings);
+    EXPECT_CALL(xp, CommandOnce(&cmdEnter)).Times(1);
+    engine.SyncMode(1);
+
+    engine::MfdPresenter presenter(dev);
+    engine::LedController ledController(dev, xp);
+    ledController.SetConfig(activeCfg);
+    catalog::SimulatorCatalog catalog;
+
+    BrowserBridge bridge(dev, repo, engine, presenter, ledController, catalog, xp, globalSettings);
+
+    const auto initJson = nlohmann::json::parse(bridge.HandleGetInitialState());
+    EXPECT_EQ(initJson["aircraftConfig"]["modes"]["1"]["enter_command"], "sim/mode1/enter");
+    EXPECT_EQ(initJson["aircraftConfig"]["modes"]["1"]["leave_command"], "");
+
+    const auto copyRes = nlohmann::json::parse(bridge.HandleCopyFromAircraft(R"({
+        "sourceRelativePath": "Aircraft/DonorMode.acf",
+        "includeLighting": false
+    })"));
+    EXPECT_TRUE(copyRes["ok"].get<bool>());
+    EXPECT_EQ(copyRes["aircraftConfig"]["modes"]["1"]["enter_command"], "sim/mode1/enter");
+    EXPECT_EQ(copyRes["aircraftConfig"]["modes"]["1"]["leave_command"], "sim/mode1/leave");
+    EXPECT_EQ(copyRes["aircraftConfig"]["modes"]["2"]["enter_command"], "sim/mode2/enter");
+
+    nlohmann::json saveReq = {
+        {"aircraftConfig", copyRes["aircraftConfig"]},
+    };
+    const auto saveRes = nlohmann::json::parse(bridge.HandleSaveConfig(saveReq.dump()));
+    EXPECT_TRUE(saveRes["ok"].get<bool>());
+    EXPECT_EQ(saveRes["aircraftConfig"]["modes"]["1"]["leave_command"], "sim/mode1/leave");
+
+    // Saving must not reset active mode tracking or re-fire Mode 1's enter command.
+    EXPECT_CALL(xp, CommandOnce(_)).Times(0);
+    engine.SyncMode(1);
+
+    const auto discardRes = nlohmann::json::parse(bridge.HandleDiscardConfig());
+    EXPECT_TRUE(discardRes["ok"].get<bool>());
+    EXPECT_EQ(discardRes["aircraftConfig"]["modes"]["1"]["leave_command"], "sim/mode1/leave");
+    EXPECT_EQ(discardRes["aircraftConfig"]["modes"]["2"]["enter_command"], "sim/mode2/enter");
 }
 
 } // namespace

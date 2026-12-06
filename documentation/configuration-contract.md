@@ -54,7 +54,7 @@ Relative to the plugin root:
 
 ### Operational Rules for External Editors & Agents
 
-1. **Strict JSON types (critical):** Every field MUST have the exact JSON type specified in this contract. Do **not** write `null` for non-optional fields (such as `button`, `mode`, `shifted`, `description`, `target`, `dataref`, `blink`, `schema_version`, or any field in `settings.json`). Only `mappings[].value`, `mappings[].min`, and `mappings[].max` accept `null`. Type mismatches or unexpected `null` values can cause JSON deserialization errors when the plugin loads the file.
+1. **Strict JSON types (critical):** Every field MUST have the exact JSON type specified in this contract. Do **not** write `null` for non-optional fields (such as `button`, `mode`, `shifted`, `description`, `target`, `enter_command`, `leave_command`, `dataref`, `blink`, `schema_version`, or any field in `settings.json`). Only `mappings[].value`, `mappings[].min`, and `mappings[].max` accept `null`. Type mismatches or unexpected `null` values can cause JSON deserialization errors when the plugin loads the file.
 2. **Atomic writes:** Write changes to a temporary file (e.g., `<target>.json.tmp`) and rename it over the destination so the plugin never reads a partially written file.
 3. **When changes take effect:**
    - `settings.json` is loaded on plugin enable.
@@ -80,6 +80,7 @@ Relative to the plugin root:
 | `leds` | `object` | Yes | See below | Per-aircraft LED brightness, per-mode default states, and dataref-driven LED rules. |
 | `leds.brightness` | `integer` | Yes | `100` | Global LED intensity for this aircraft, `0` (off) to `128` (maximum). Clamped to `[0, 128]`. |
 | `leds.modes` | `object` | Yes | Keys `"1"`, `"2"`, `"3"` | Per-mode LED configuration keyed by mode number string (`"1"`, `"2"`, `"3"`). |
+| `modes` | `object` | Optional | Keys `"1"`, `"2"`, `"3"` | Per-mode one-off enter/leave X-Plane commands keyed by mode number string (`"1"`, `"2"`, `"3"`). |
 | `mappings` | `array<ButtonMapping>` | Yes | `[]` | List of button action bindings across all modes and shift states. |
 
 > **Legacy schema note:** On read, the plugin accepts a legacy flat `leds.states` / `leds.rules` format if `leds.modes` is absent, copying `states` across all 3 modes and placing rules in Mode 1 (or the rule's optional `mode` field). Always emit the canonical `leds.modes["1" | "2" | "3"]` structure when creating or updating files.
@@ -95,7 +96,7 @@ Each element in `mappings` binds one `(button, mode, shifted)` slot to an X-Plan
 | `button` | `integer` | Yes | `0` | 0-indexed physical button ID (`0`–`38`, clamped to `[0, 38]`). Must be a mappable button (see [Button ID Reference](#button-id-reference)). |
 | `mode` | `integer` | Yes | `1` | Hardware rotary mode selector position: `1`, `2`, or `3` (clamped to `[1, 3]`). |
 | `shifted` | `boolean` | Yes | `false` | `false` = unshifted (`M1`/`M2`/`M3`); `true` = Pinky Switch held (`S1`/`S2`/`S3`). |
-| `description` | `string` | Yes | `""` | Label shown on MFD line 2 when the button is pressed or previewed in Clutch mode. Falls back to `target` if empty. Non-ASCII characters are transliterated to 7-bit ASCII; labels longer than 16 characters scroll automatically on the MFD. |
+| `description` | `string` | Yes | `""` | Label shown on MFD line 2 when the button is pressed or previewed in Button Info mode. Falls back to `target` if empty. Non-ASCII characters are transliterated to 7-bit ASCII; labels longer than 16 characters scroll automatically on the MFD. |
 | `type` | `string` (enum) | Yes | `"command_once"` | Action behavior. One of: `"command_once"`, `"command_hold"`, `"set_dataref"`, `"adjust_dataref"`, `"adjust_dataref_with_wrap"`. (Legacy alias `"command"` is accepted on read as `"command_once"`, but always write `"command_once"`.) |
 | `target` | `string` | Yes | `""` | X-Plane command path (for `command_*`) or writable DataRef path (for `*_dataref`). Supports 0-based array indexing `dataref_path[N]` for `int[]` and `float[]` datarefs. |
 | `value` | `number \| null` | Conditional | `null` | Required numeric value for `set_dataref` (assigned value) and `adjust_dataref` / `adjust_dataref_with_wrap` (signed delta added on each press). Set to `null` for `command_once` and `command_hold`. |
@@ -106,7 +107,7 @@ Each element in `mappings` binds one `(button, mode, shifted)` slot to an X-Plan
 
 - **Uniqueness:** Each `(button, mode, shifted)` triple MUST be unique within `mappings`. At runtime, the plugin executes the first matching entry; the in-sim UI blocks saving if duplicates exist.
 - **`command_once`:** Calls `XPLMCommandOnce(cmd)` on button press.
-- **`command_hold`:** Calls `XPLMCommandBegin(cmd)` on press and `XPLMCommandEnd(cmd)` on release. The active command handle is tracked per physical button so releasing after a Mode or Pinky Shift change still ends the started command. All held commands are ended if Clutch engages, the Config UI opens, the device disconnects, or the aircraft changes.
+- **`command_hold`:** Calls `XPLMCommandBegin(cmd)` on press and `XPLMCommandEnd(cmd)` on release. The active command handle is tracked per physical button so releasing after a Mode or Pinky Shift change still ends the started command. All held commands are ended if Button Info engages, the Config UI opens, the device disconnects, or the aircraft changes.
 - **`set_dataref`:** Writes `value` to the writable DataRef `target` on press.
   - Scalar dispatch order: `double` → `float` → `int` (rounded with `std::lround`).
   - Array dispatch (`target` ends in `[N]` where `N >= 0`): `float[]` → `int[]` (rounded with `std::lround`).
@@ -154,7 +155,7 @@ All 39 0-indexed hardware buttons from the X52 Pro HID report (`0`–`38`). Anal
 | `27` | Mode 1 | **Modifier (Unmappable)** | — | Rotary mode dial position 1; ignored by `MappingEngine` |
 | `28` | Mode 2 | **Modifier (Unmappable)** | — | Rotary mode dial position 2; ignored by `MappingEngine` |
 | `29` | Mode 3 | **Modifier (Unmappable)** | — | Rotary mode dial position 3; ignored by `MappingEngine` |
-| `30` | Clutch (i) | **Modifier (Unmappable)** | `clutch` | Throttle clutch button; engages safe-mode MFD preview when `clutch.enabled: true` |
+| `30` | Button Info (i) | **Modifier (Unmappable)** | `button_info` | Throttle `i` button; engages safe-mode MFD preview when `button_info.enabled: true` |
 | `31` | MFD Function | **Firmware-Reserved (Unmappable)** | — | Left MFD wheel press; owned by firmware clock/stopwatch |
 | `32` | MFD Start/Stop | **Firmware-Reserved (Unmappable)** | — | MFD stopwatch start/stop; owned by firmware |
 | `33` | MFD Reset | **Firmware-Reserved (Unmappable)** | — | MFD stopwatch reset; owned by firmware |
@@ -182,7 +183,7 @@ Each mode object (`"1"`, `"2"`, `"3"`) contains:
 | `pov_2` | Bi-color | `"off"`, `"red"`, `"amber"`, `"green"` | `"green"` | POV 2 hat (`19`–`22`) |
 | `fire_d` | Bi-color | `"off"`, `"red"`, `"amber"`, `"green"` | `"green"` | Button D (`6`) |
 | `fire_e` | Bi-color | `"off"`, `"red"`, `"amber"`, `"green"` | `"green"` | Button E (`7`) |
-| `clutch` | Bi-color | `"off"`, `"red"`, `"amber"`, `"green"` | `"green"` | Clutch (i) button (`30`) |
+| `button_info` | Bi-color | `"off"`, `"red"`, `"amber"`, `"green"` | `"green"` | Button Info (`i`) button (`30`). Legacy `"clutch"` key is also accepted on read. |
 | `throttle` | Single-color | `"off"`, `"on"` | `"on"` | Throttle grip illumination |
 | `t1_t2` | Bi-color | `"off"`, `"red"`, `"amber"`, `"green"` | `"green"` | Toggle T1/T2 (`8`, `9`) |
 | `t3_t4` | Bi-color | `"off"`, `"red"`, `"amber"`, `"green"` | `"green"` | Toggle T3/T4 (`10`, `11`) |
@@ -218,6 +219,23 @@ Each element in `leds.modes.<mode>.rules.<led_key>[]`:
 
 ---
 
+### `modes["1" | "2" | "3"]` — Per-Mode Enter/Leave Commands
+
+Each mode object (`"1"`, `"2"`, `"3"`) contains optional one-off X-Plane command paths executed on mode transitions:
+
+| Field | Type | Required | Default | Constraints / Semantics |
+| :--- | :--- | :--- | :--- | :--- |
+| `enter_command` | `string` | No | `""` | X-Plane command path executed via `XPLMCommandOnce` when entering this mode (or when the plugin starts / loads an aircraft while already in this mode). Empty or whitespace-only disables the action. |
+| `leave_command` | `string` | No | `""` | X-Plane command path executed via `XPLMCommandOnce` when leaving this mode. Empty or whitespace-only disables the action. |
+
+#### Mode Transition Execution Semantics
+
+- **Order on switch:** When switching from mode `A` to mode `B`, `modes[A].leave_command` (if non-empty) is dispatched **before** `modes[B].enter_command` (if non-empty).
+- **Startup / aircraft load:** When the controller first reports its initial mode for the loaded aircraft, `modes[initial_mode].enter_command` (if non-empty) is dispatched.
+- **Suppression:** Mode transition commands are suppressed while the **X-52 Config** window is open or Button Info safe mode is engaged. Saving configuration in the UI does not re-fire the active mode's `enter_command`.
+
+---
+
 ### Complete Example: `mappings/Cessna_172SP.json`
 
 ```json
@@ -239,7 +257,7 @@ Each element in `leds.modes.<mode>.rules.<led_key>[]`:
           "pov_2": "green",
           "fire_d": "green",
           "fire_e": "green",
-          "clutch": "green",
+          "button_info": "green",
           "throttle": "on",
           "t1_t2": "green",
           "t3_t4": "green",
@@ -281,7 +299,7 @@ Each element in `leds.modes.<mode>.rules.<led_key>[]`:
           "pov_2": "amber",
           "fire_d": "amber",
           "fire_e": "amber",
-          "clutch": "green",
+          "button_info": "green",
           "throttle": "on",
           "t1_t2": "amber",
           "t3_t4": "amber",
@@ -296,13 +314,27 @@ Each element in `leds.modes.<mode>.rules.<led_key>[]`:
           "pov_2": "red",
           "fire_d": "red",
           "fire_e": "red",
-          "clutch": "green",
+          "button_info": "green",
           "throttle": "on",
           "t1_t2": "red",
           "t3_t4": "red",
           "t5_t6": "red"
         }
       }
+    }
+  },
+  "modes": {
+    "1": {
+      "enter_command": "",
+      "leave_command": ""
+    },
+    "2": {
+      "enter_command": "sim/autopilot/heading",
+      "leave_command": ""
+    },
+    "3": {
+      "enter_command": "",
+      "leave_command": ""
     }
   },
   "mappings": [
@@ -365,9 +397,9 @@ Each element in `leds.modes.<mode>.rules.<led_key>[]`:
 | Field | Type | Required | Default | Constraints / Semantics |
 | :--- | :--- | :--- | :--- | :--- |
 | `schema_version` | `integer` | Yes | `1` | Schema version. Must be `1`. |
-| `clutch` | `object` | Yes | See below | Clutch (i) safe-mode preview behavior. |
-| `clutch.enabled` | `boolean` | Yes | `true` | Enables Clutch (button `30`) safe mode. When engaged, pressing mapped buttons previews their MFD description without firing into X-Plane, and line 3 shows `[Clutch]`. |
-| `clutch.latched` | `boolean` | Yes | `false` | `false` = momentary (engaged while Clutch is held); `true` = latched (toggles on each Clutch press). |
+| `button_info` | `object` | Yes | See below | Button Info (`i`) safe-mode preview behavior. Legacy `"clutch"` object key is also accepted on read. |
+| `button_info.enabled` | `boolean` | Yes | `true` | Enables Button Info (button `30`) safe mode. When engaged, pressing mapped buttons previews their MFD description without firing into X-Plane, and line 3 shows `[Button Info]`. |
+| `button_info.latched` | `boolean` | Yes | `false` | `false` = momentary (engaged while Button Info is held); `true` = latched (toggles on each Button Info press). |
 | `clock` | `object` | Yes | See below | MFD Clock 1/2/3 and Date synchronization settings. |
 | `clock.source` | `string` (enum) | Yes | `"system"` | Base time/date source for Clock 1 and Date: `"system"` (OS UTC clock) or `"simulator"` (X-Plane `sim/time/zulu_time_sec` and `sim/time/local_date_days`, falling back to system UTC if unavailable). |
 | `clock.clock1_24h` | `boolean` | Yes | `true` | `true` = 24-hour format for Clock 1; `false` = 12-hour format. |
@@ -393,7 +425,7 @@ Each element in `leds.modes.<mode>.rules.<led_key>[]`:
 ```json
 {
   "schema_version": 1,
-  "clutch": {
+  "button_info": {
     "enabled": true,
     "latched": false
   },

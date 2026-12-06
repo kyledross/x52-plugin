@@ -78,6 +78,10 @@ bool X52Device::IsConnected() const {
            m_usbConnected.load(std::memory_order_relaxed);
 }
 
+bool X52Device::HasInputState() const {
+    return m_hasInputState.load(std::memory_order_acquire);
+}
+
 std::string X52Device::ConnectionError() const {
     std::lock_guard<std::mutex> lock(m_errorMutex);
     return m_connectionError;
@@ -96,8 +100,8 @@ bool X52Device::IsPinkyShifted() const {
     return m_pinkyShifted.load(std::memory_order_relaxed);
 }
 
-bool X52Device::IsClutchPressed() const {
-    return m_clutchPressed.load(std::memory_order_relaxed);
+bool X52Device::IsButtonInfoPressed() const {
+    return m_buttonInfoPressed.load(std::memory_order_relaxed);
 }
 
 uint8_t X52Device::MouseStickX() const {
@@ -241,6 +245,7 @@ void X52Device::HidReaderLoop() {
             dev = OpenHidDevice();
             if (!dev) {
                 m_hidConnected.store(false, std::memory_order_relaxed);
+                m_hasInputState.store(false, std::memory_order_release);
                 tracker.Reset();
                 if (m_usbConnected.load(std::memory_order_relaxed) ||
                     m_usbDevicePresent.load(std::memory_order_relaxed)) {
@@ -254,6 +259,7 @@ void X52Device::HidReaderLoop() {
                 continue;
             }
             m_hidConnected.store(true, std::memory_order_relaxed);
+            m_hasInputState.store(false, std::memory_order_release);
             tracker.Reset();
             if (m_usbConnected.load(std::memory_order_relaxed)) {
                 SetConnectionError({});
@@ -266,8 +272,9 @@ void X52Device::HidReaderLoop() {
             hid_close(dev);
             dev = nullptr;
             m_hidConnected.store(false, std::memory_order_relaxed);
+            m_hasInputState.store(false, std::memory_order_release);
             m_pinkyShifted.store(false, std::memory_order_relaxed);
-            m_clutchPressed.store(false, std::memory_order_relaxed);
+            m_buttonInfoPressed.store(false, std::memory_order_relaxed);
             m_mouseX.store(kMouseAxisCenter, std::memory_order_relaxed);
             m_mouseY.store(kMouseAxisCenter, std::memory_order_relaxed);
             m_mouseClickPressed.store(false, std::memory_order_relaxed);
@@ -290,8 +297,9 @@ void X52Device::HidReaderLoop() {
         }
 
         m_currentMode.store(state.mode, std::memory_order_relaxed);
+        m_hasInputState.store(true, std::memory_order_release);
         m_pinkyShifted.store(state.pinkyPressed, std::memory_order_relaxed);
-        m_clutchPressed.store(state.clutchPressed, std::memory_order_relaxed);
+        m_buttonInfoPressed.store(state.buttonInfoPressed, std::memory_order_relaxed);
         m_mouseX.store(state.mouseX, std::memory_order_relaxed);
         m_mouseY.store(state.mouseY, std::memory_order_relaxed);
         m_mouseClickPressed.store(state.mouseClickPressed, std::memory_order_relaxed);
@@ -321,6 +329,7 @@ void X52Device::HidReaderLoop() {
         hid_close(dev);
     }
     m_hidConnected.store(false, std::memory_order_relaxed);
+    m_hasInputState.store(false, std::memory_order_release);
 }
 
 libusb_device_handle* X52Device::OpenUsbDevice(libusb_context* ctx, bool& outDevicePresent) {

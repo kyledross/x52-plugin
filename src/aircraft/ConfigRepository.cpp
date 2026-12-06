@@ -191,6 +191,7 @@ bool ConfigRepository::CopyMappingsFrom(const std::string& sourceRelativePath,
 
     const AircraftConfig source = AircraftConfig::FromJson(*jsonOpt);
     dest.mappings = source.mappings;
+    dest.modeActions = source.modeActions;
     if (includeLighting) {
         dest.mfdBrightness = source.mfdBrightness;
         dest.ledBrightness = source.ledBrightness;

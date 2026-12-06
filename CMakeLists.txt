@@ -106,8 +106,8 @@ add_library(x52_core STATIC
     src/catalog/SimulatorCatalog.h
     src/catalog/WebApiCommandFetcher.cpp
     src/catalog/WebApiCommandFetcher.h
-    src/engine/ClutchController.cpp
-    src/engine/ClutchController.h
+    src/engine/ButtonInfoController.cpp
+    src/engine/ButtonInfoController.h
     src/engine/DataRefUtils.h
     src/engine/LedController.cpp
     src/engine/LedController.h

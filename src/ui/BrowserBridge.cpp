@@ -40,7 +40,7 @@ constexpr std::array<std::string_view, kLedCount> kLedDisplayLabels = {
     "POV 2",
     "Fire D",
     "Fire E",
-    "Clutch (i)",
+    "Button Info (i)",
     "Throttle",
     "T1 / T2",
     "T3 / T4",
@@ -348,7 +348,7 @@ std::string BrowserBridge::HandleSaveConfig(std::string_view jsonStr) {
         if (!nextCfg.aircraftRelativePath.empty() && !m_repository.SaveAircraft(nextCfg)) {
             return nlohmann::json{{"ok", false}, {"error", "Failed to save aircraft mapping file"}}.dump();
         }
-        m_engine.SetAircraftConfig(std::move(nextCfg));
+        m_engine.SetAircraftConfig(std::move(nextCfg), /*resetModeState=*/false);
     }
 
     const auto& savedCfg = m_engine.ActiveAircraftConfig();
@@ -358,7 +358,7 @@ std::string BrowserBridge::HandleSaveConfig(std::string_view jsonStr) {
     m_presenter.SyncClockAndDate(m_globalSettings, m_xplane, std::time(nullptr), true);
     m_presenter.ShowAction("Config Saved");
     m_presenter.UpdateDisplay(m_device.IsPinkyShifted(),
-                              m_engine.IsClutchEngaged(),
+                              m_engine.IsButtonInfoEngaged(),
                               savedCfg.aircraftName);
 
     return nlohmann::json{

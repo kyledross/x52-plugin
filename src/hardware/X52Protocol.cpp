@@ -36,7 +36,7 @@ constexpr std::array<LedHardwareChannel, kLedCount> kLedChannels = {{
     {false, 0x10, 0x11}, // Pov2
     {false, 0x06, 0x07}, // FireD
     {false, 0x08, 0x09}, // FireE
-    {false, 0x12, 0x13}, // Clutch
+    {false, 0x12, 0x13}, // ButtonInfo
     {true,  0x14, 0x00}, // Throttle
     {false, 0x0a, 0x0b}, // T1T2
     {false, 0x0c, 0x0d}, // T3T4
@@ -74,7 +74,7 @@ constexpr std::array<std::string_view, kButtonCount> kButtonNames = {
     "Mode 1",
     "Mode 2",
     "Mode 3",
-    "Clutch (i)",
+    "Button Info (i)",
     "MFD Function",
     "MFD Start/Stop",
     "MFD Reset",
@@ -92,7 +92,7 @@ constexpr std::array<std::string_view, kLedCount> kLedKeyNames = {
     "pov_2",
     "fire_d",
     "fire_e",
-    "clutch",
+    "button_info",
     "throttle",
     "t1_t2",
     "t3_t4",
@@ -229,6 +229,10 @@ bool ParseLedKeyName(std::string_view key, X52LedId& outLed) {
             return true;
         }
     }
+    if (key == "clutch") {
+        outLed = X52LedId::ButtonInfo;
+        return true;
+    }
     return false;
 }
 
@@ -294,7 +298,7 @@ bool ParseX52ProHidReport(std::span<const uint8_t> data,
     outState.mode = resolvedMode;
 
     outState.pinkyPressed = BitSet(outState.buttonMask, X52Button::Pinky);
-    outState.clutchPressed = BitSet(outState.buttonMask, X52Button::Clutch);
+    outState.buttonInfoPressed = BitSet(outState.buttonMask, X52Button::ButtonInfo);
     outState.mouseX = static_cast<uint8_t>(data[14] & 0x0Fu);
     outState.mouseY = static_cast<uint8_t>((data[14] >> 4) & 0x0Fu);
     outState.mouseClickPressed = BitSet(outState.buttonMask, X52Button::MouseClick);
@@ -346,7 +350,7 @@ bool IsModifierButton(int buttonId) {
            buttonId == static_cast<int>(X52Button::Mode1) ||
            buttonId == static_cast<int>(X52Button::Mode2) ||
            buttonId == static_cast<int>(X52Button::Mode3) ||
-           buttonId == static_cast<int>(X52Button::Clutch);
+           buttonId == static_cast<int>(X52Button::ButtonInfo);
 }
 
 bool IsFirmwareReservedButton(int buttonId) {
@@ -381,8 +385,8 @@ std::optional<X52LedId> LedForButton(int buttonId) {
     case static_cast<int>(X52Button::Pov2S):
     case static_cast<int>(X52Button::Pov2W):
         return X52LedId::Pov2;
-    case static_cast<int>(X52Button::Clutch):
-        return X52LedId::Clutch;
+    case static_cast<int>(X52Button::ButtonInfo):
+        return X52LedId::ButtonInfo;
     default:
         return std::nullopt;
     }

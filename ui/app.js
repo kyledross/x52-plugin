@@ -36,7 +36,7 @@
     { id: 20, name: "POV 2 East", modifier: false, led: "pov_2" },
     { id: 21, name: "POV 2 South", modifier: false, led: "pov_2" },
     { id: 22, name: "POV 2 West", modifier: false, led: "pov_2" },
-    { id: 30, name: "Clutch (i)", modifier: true, led: "clutch" },
+    { id: 30, name: "Button Info (i)", modifier: true, led: "button_info" },
   ];
 
   const FALLBACK_LEDS = [
@@ -46,7 +46,7 @@
     { key: "pov_2", label: "POV 2", singleColor: false },
     { key: "fire_d", label: "Fire D", singleColor: false },
     { key: "fire_e", label: "Fire E", singleColor: false },
-    { key: "clutch", label: "Clutch (i)", singleColor: false },
+    { key: "button_info", label: "Button Info (i)", singleColor: false },
     { key: "throttle", label: "Throttle", singleColor: true },
     { key: "t1_t2", label: "T1 / T2", singleColor: false },
     { key: "t3_t4", label: "T3 / T4", singleColor: false },
@@ -84,11 +84,16 @@
         "3": { states: {}, rules: {} },
       },
     },
+    modes: {
+      "1": { enter_command: "", leave_command: "" },
+      "2": { enter_command: "", leave_command: "" },
+      "3": { enter_command: "", leave_command: "" },
+    },
     mappings: [],
   };
   let draftGlobal = {
     schema_version: 1,
-    clutch: { enabled: true, latched: false },
+    button_info: { enabled: true, latched: false },
     clock: {
       source: "system",
       clock1_24h: true,
@@ -211,6 +216,7 @@
   function onModeChanged() {
     hideAutocomplete();
     renderMappingsTable();
+    renderModes();
     renderLeds();
     if (activeTab === "leds") {
       pollLiveDataRefs();
@@ -412,9 +418,9 @@
     document.getElementById("mfd-brightness").value = String(mfdBri);
     document.getElementById("mfd-brightness-val").textContent = String(mfdBri);
 
-    const clutch = draftGlobal.clutch || {};
-    document.getElementById("clutch-enabled").checked = clutch.enabled !== false;
-    document.getElementById("clutch-latched").checked = Boolean(clutch.latched);
+    const buttonInfo = draftGlobal.button_info || {};
+    document.getElementById("button-info-enabled").checked = buttonInfo.enabled !== false;
+    document.getElementById("button-info-latched").checked = Boolean(buttonInfo.latched);
 
     const clk = draftGlobal.clock || {};
     document.getElementById("clock-source").value = clk.source || "system";
@@ -506,6 +512,46 @@
     const ledsObj = ensureLedsObject();
     const key = String(mode === 1 || mode === 2 || mode === 3 ? mode : (currentMode || 1));
     return ledsObj.modes[key];
+  }
+
+  function ensureModesObject() {
+    if (!draftConfig.modes || typeof draftConfig.modes !== "object") {
+      draftConfig.modes = {};
+    }
+    ["1", "2", "3"].forEach((m) => {
+      if (!draftConfig.modes[m] || typeof draftConfig.modes[m] !== "object") {
+        draftConfig.modes[m] = { enter_command: "", leave_command: "" };
+      }
+      if (typeof draftConfig.modes[m].enter_command !== "string") {
+        draftConfig.modes[m].enter_command = "";
+      }
+      if (typeof draftConfig.modes[m].leave_command !== "string") {
+        draftConfig.modes[m].leave_command = "";
+      }
+    });
+    return draftConfig.modes;
+  }
+
+  function getModeActions(mode) {
+    const modesObj = ensureModesObject();
+    const key = String(mode === 1 || mode === 2 || mode === 3 ? mode : (currentMode || 1));
+    return modesObj[key];
+  }
+
+  function renderModes() {
+    const heading = document.getElementById("modes-mode-heading");
+    if (heading) {
+      heading.textContent = "Mode Commands — Mode " + currentMode;
+    }
+    const modeActions = getModeActions(currentMode);
+    const enterEl = document.getElementById("mode-enter-command");
+    if (enterEl) {
+      enterEl.value = modeActions.enter_command || "";
+    }
+    const leaveEl = document.getElementById("mode-leave-command");
+    if (leaveEl) {
+      leaveEl.value = modeActions.leave_command || "";
+    }
   }
 
   function ledColorOptions(singleColor) {
@@ -1205,6 +1251,22 @@
     });
   }
 
+  function triggerCommandAutocomplete(inputEl, onPick) {
+    if (!hasBridge()) {
+      return;
+    }
+    if (acTimer) clearTimeout(acTimer);
+    acTimer = setTimeout(async () => {
+      const query = inputEl.value.trim();
+      try {
+        const res = await window.xplane.searchCommands({ query, limit: 35 });
+        if (document.activeElement === inputEl && res && Array.isArray(res.items)) {
+          showAutocomplete(inputEl, res.items, onPick);
+        }
+      } catch (_) {}
+    }, 90);
+  }
+
   function triggerDataRefAutocomplete(inputEl, writableOnly, onPick) {
     if (!hasBridge()) {
       return;
@@ -1679,6 +1741,7 @@
     });
     renderCopyFromOptions();
     renderMfdAndGlobal();
+    renderModes();
     renderLeds();
     renderMappingsTable();
     if (activeTab === "leds") {
@@ -1736,6 +1799,7 @@
     if (initialStateLoaded && (isAircraftDirty || isGlobalDirty)) {
       applyStatus(state);
       renderCopyFromOptions();
+      renderModes();
       renderLeds();
       renderMappingsTable();
       return;
@@ -1913,8 +1977,8 @@
       const selectedOption = copySelect.options[copySelect.selectedIndex];
       const sourceLabel = selectedOption ? selectedOption.textContent : srcPath;
       const scopeText = includeLighting
-        ? "button mappings and MFD/LED settings"
-        : "button mappings";
+        ? "button mappings, mode commands, and MFD/LED settings"
+        : "button mappings and mode commands";
       const confirmed = await showConfirmDialog({
         title: "Overwrite Configuration?",
         message: "Copying from \"" + sourceLabel + "\" will overwrite your current " +
@@ -1942,6 +2006,27 @@
         setStatusText("Copy error: " + String(err));
       }
     });
+
+    const wireModeCommandInput = (elId, fieldKey) => {
+      const el = document.getElementById(elId);
+      if (!el) return;
+      el.addEventListener("input", () => {
+        getModeActions(currentMode)[fieldKey] = el.value;
+        markDirty(true);
+        triggerCommandAutocomplete(el, (picked) => {
+          getModeActions(currentMode)[fieldKey] = picked.path;
+          el.value = picked.path;
+          markDirty(true);
+        });
+      });
+      attachAutocompleteHandlers(el, () => triggerCommandAutocomplete(el, (picked) => {
+        getModeActions(currentMode)[fieldKey] = picked.path;
+        el.value = picked.path;
+        markDirty(true);
+      }));
+    };
+    wireModeCommandInput("mode-enter-command", "enter_command");
+    wireModeCommandInput("mode-leave-command", "leave_command");
 
     const mfdSlider = document.getElementById("mfd-brightness");
     mfdSlider.addEventListener("input", () => {
@@ -1971,8 +2056,14 @@
       });
     };
 
-    bindGlobalChange("clutch-enabled", (el) => { draftGlobal.clutch.enabled = el.checked; });
-    bindGlobalChange("clutch-latched", (el) => { draftGlobal.clutch.latched = el.checked; });
+    bindGlobalChange("button-info-enabled", (el) => {
+      if (!draftGlobal.button_info) draftGlobal.button_info = {};
+      draftGlobal.button_info.enabled = el.checked;
+    });
+    bindGlobalChange("button-info-latched", (el) => {
+      if (!draftGlobal.button_info) draftGlobal.button_info = {};
+      draftGlobal.button_info.latched = el.checked;
+    });
     bindGlobalChange("clock-source", (el) => { draftGlobal.clock.source = el.value; });
     bindGlobalChange("date-format", (el) => { draftGlobal.clock.date_format = el.value; });
     bindGlobalChange("clock1-24h", (el) => { draftGlobal.clock.clock1_24h = el.checked; });
@@ -2056,6 +2147,7 @@
             if (!isControllerConnected) {
               currentMode = validation.mode;
               updateOfflineModeControl();
+              renderModes();
               renderLeds();
             } else {
               msg += " Switch the controller to Mode " + validation.mode + " to fix it.";

@@ -66,11 +66,14 @@ double ApplyBounds(double val,
 MappingEngine::MappingEngine(xp::IXPlaneApi& xplane)
     : m_xplane(xplane) {}
 
-void MappingEngine::SetAircraftConfig(aircraft::AircraftConfig config) {
+void MappingEngine::SetAircraftConfig(aircraft::AircraftConfig config, bool resetModeState) {
     ReleaseAllHeldCommands();
     m_commandCache.clear();
     m_dataRefCache.clear();
     m_config = std::move(config);
+    if (resetModeState) {
+        m_activeMode.reset();
+    }
 }
 
 void MappingEngine::NotifyDataRefsAdded() {
@@ -124,11 +127,11 @@ const MappingEngine::CachedDataRef& MappingEngine::ResolveDataRef(const std::str
 }
 
 void MappingEngine::SetGlobalSettings(const aircraft::GlobalSettings& settings) {
-    const bool wasEngaged = m_clutch.IsEngaged();
-    m_clutch.Configure(settings.clutchEnabled, settings.clutchLatched);
+    const bool wasEngaged = m_buttonInfo.IsEngaged();
+    m_buttonInfo.Configure(settings.buttonInfoEnabled, settings.buttonInfoLatched);
     m_mouseEmulationEnabled = settings.mouse.enabled;
     m_scrollClickRightClick = settings.mouse.scrollClickRightClick;
-    if (!wasEngaged && m_clutch.IsEngaged()) {
+    if (!wasEngaged && m_buttonInfo.IsEngaged()) {
         ReleaseAllHeldCommands();
     } else if (m_mouseEmulationEnabled) {
         auto releaseButton = [this](X52Button btn) {
@@ -159,6 +162,49 @@ void MappingEngine::SetUiSuppressed(bool suppressed) {
     }
 }
 
+void MappingEngine::SyncMode(int mode) {
+    const int clampedMode = std::clamp(mode, 1, kModeCount);
+    if (m_activeMode.has_value() && *m_activeMode == clampedMode) {
+        return;
+    }
+
+    const std::optional<int> previousMode = m_activeMode;
+    m_activeMode = clampedMode;
+
+    if (m_uiSuppressed || m_buttonInfo.IsEngaged()) {
+        return;
+    }
+
+    if (previousMode.has_value()) {
+        ExecuteCommandOnceByPath(m_config.ModeAction(*previousMode).leaveCommand);
+    }
+    ExecuteCommandOnceByPath(m_config.ModeAction(clampedMode).enterCommand);
+}
+
+bool MappingEngine::ExecuteCommandOnceByPath(std::string_view path) {
+    auto isSpace = [](unsigned char ch) {
+        return ch == ' ' || ch == '\t' || ch == '\r' || ch == '\n';
+    };
+    while (!path.empty() && isSpace(static_cast<unsigned char>(path.front()))) {
+        path.remove_prefix(1);
+    }
+    while (!path.empty() && isSpace(static_cast<unsigned char>(path.back()))) {
+        path.remove_suffix(1);
+    }
+    if (path.empty()) {
+        return false;
+    }
+
+    const std::string trimmed(path);
+    void* cmdRef = ResolveCommand(trimmed);
+    if (!cmdRef) {
+        m_xplane.LogError("Command not found: " + trimmed);
+        return false;
+    }
+    m_xplane.CommandOnce(cmdRef);
+    return true;
+}
+
 void MappingEngine::ReleaseAllHeldCommands() {
     for (const auto& [buttonId, cmdRef] : m_activeHoldCommands) {
         (void)buttonId;
@@ -176,9 +222,9 @@ ButtonActionResult MappingEngine::HandleButtonEvent(const X52ButtonEvent& event)
         return result;
     }
 
-    if (event.button == static_cast<int>(X52Button::Clutch)) {
-        result.clutchStateChanged = m_clutch.HandleClutchEvent(event.pressed);
-        if (m_clutch.IsEngaged()) {
+    if (event.button == static_cast<int>(X52Button::ButtonInfo)) {
+        result.buttonInfoStateChanged = m_buttonInfo.HandleButtonInfoEvent(event.pressed);
+        if (m_buttonInfo.IsEngaged()) {
             ReleaseAllHeldCommands();
         }
         return result;
@@ -210,7 +256,7 @@ ButtonActionResult MappingEngine::HandleButtonEvent(const X52ButtonEvent& event)
     const aircraft::ButtonMapping* mapping =
         m_config.FindMapping(event.button, event.mode, event.shifted);
 
-    if (m_clutch.IsEngaged()) {
+    if (m_buttonInfo.IsEngaged()) {
         if (mapping) {
             result.matched = true;
             result.mfdDescription = DisplayLabelForMapping(*mapping);

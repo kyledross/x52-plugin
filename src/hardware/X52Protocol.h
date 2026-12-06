@@ -91,7 +91,7 @@ enum class X52Button : int {
     Mode1 = 27,
     Mode2 = 28,
     Mode3 = 29,
-    Clutch = 30,
+    ButtonInfo = 30,
     MfdFunction = 31,
     MfdStartStop = 32,
     MfdReset = 33,
@@ -112,7 +112,7 @@ enum class X52LedId : uint8_t {
     Pov2,
     FireD,
     FireE,
-    Clutch,
+    ButtonInfo,
     Throttle,
     T1T2,
     T3T4,
@@ -161,7 +161,7 @@ struct X52InputState {
     uint64_t buttonMask = 0;
     int mode = 1;
     bool pinkyPressed = false;
-    bool clutchPressed = false;
+    bool buttonInfoPressed = false;
     uint8_t mouseX = kMouseAxisCenter;
     uint8_t mouseY = kMouseAxisCenter;
     bool mouseClickPressed = false;
@@ -244,7 +244,7 @@ bool ParseX52ProHidReport(std::span<const uint8_t> data,
                           int lastValidMode = 1);
 
 /**
- * @brief Returns true if the button is a hardware modifier (Mode 1/2/3, Pinky, Clutch)
+ * @brief Returns true if the button is a hardware modifier (Mode 1/2/3, Pinky, Button Info)
  *        rather than a standard user-mappable action button.
  */
 bool IsModifierButton(int buttonId);
@@ -291,7 +291,7 @@ X52ControlTransfer BuildBrightnessTransfer(bool isMfd, uint8_t brightness);
 X52ControlTransfer BuildShiftTransfer(bool shifted);
 
 /**
- * @brief Builds an EP0 control transfer for Clutch + POV2 LED blinking.
+ * @brief Builds an EP0 control transfer for Button Info + POV2 LED blinking.
  */
 X52ControlTransfer BuildBlinkTransfer(bool blinking);
 

@@ -132,8 +132,8 @@ TEST_F(ConfigRepositoryTest, CopiesMappingsFromAnotherAircraft) {
 
     auto src = repo.LoadOrCreateAircraft(srcPath, "C172");
     src.mfdBrightness = 33;
-    src.LedMode(1).states[static_cast<std::size_t>(X52LedId::Clutch)] = X52LedColor::Red;
-    src.LedMode(3).states[static_cast<std::size_t>(X52LedId::Clutch)] = X52LedColor::Amber;
+    src.LedMode(1).states[static_cast<std::size_t>(X52LedId::ButtonInfo)] = X52LedColor::Red;
+    src.LedMode(3).states[static_cast<std::size_t>(X52LedId::ButtonInfo)] = X52LedColor::Amber;
     src.mappings.push_back(ButtonMapping{
         .button = 2,
         .mode = 1,
@@ -159,26 +159,26 @@ TEST_F(ConfigRepositoryTest, CopiesMappingsFromAnotherAircraft) {
 
     ASSERT_TRUE(repo.CopyMappingsFrom(srcPath, dst, true));
     EXPECT_EQ(dst.mfdBrightness, 33);
-    EXPECT_EQ(dst.LedMode(1).states[static_cast<std::size_t>(X52LedId::Clutch)], X52LedColor::Red);
-    EXPECT_EQ(dst.LedMode(3).states[static_cast<std::size_t>(X52LedId::Clutch)], X52LedColor::Amber);
+    EXPECT_EQ(dst.LedMode(1).states[static_cast<std::size_t>(X52LedId::ButtonInfo)], X52LedColor::Red);
+    EXPECT_EQ(dst.LedMode(3).states[static_cast<std::size_t>(X52LedId::ButtonInfo)], X52LedColor::Amber);
 }
 
 TEST_F(ConfigRepositoryTest, LoadsAndSavesGlobalSettings) {
     ConfigRepository repo(m_tempDir);
 
     GlobalSettings settings = repo.LoadGlobalSettings();
-    EXPECT_TRUE(settings.clutchEnabled);
-    EXPECT_FALSE(settings.clutchLatched);
+    EXPECT_TRUE(settings.buttonInfoEnabled);
+    EXPECT_FALSE(settings.buttonInfoLatched);
     EXPECT_EQ(settings.clockSource, ClockSource::System);
 
-    settings.clutchLatched = true;
+    settings.buttonInfoLatched = true;
     settings.clockSource = ClockSource::Simulator;
     settings.clock2OffsetMinutes = -300;
     settings.dateFormat = X52DateFormat::YYMMDD;
     ASSERT_TRUE(repo.SaveGlobalSettings(settings));
 
     const GlobalSettings reloaded = repo.LoadGlobalSettings();
-    EXPECT_TRUE(reloaded.clutchLatched);
+    EXPECT_TRUE(reloaded.buttonInfoLatched);
     EXPECT_EQ(reloaded.clockSource, ClockSource::Simulator);
     EXPECT_EQ(reloaded.clock2OffsetMinutes, -300);
     EXPECT_EQ(reloaded.dateFormat, X52DateFormat::YYMMDD);
@@ -399,8 +399,14 @@ TEST_F(ConfigRepositoryTest, PersistsMouseSettingsAndPreservesDefaultsWhenMissin
     // Backward compatibility: legacy settings.json without a "mouse" section loads defaults.
     const auto legacy = GlobalSettings::FromJson(nlohmann::json{
         {"schema_version", 1},
-        {"clutch", {{"enabled", true}, {"latched", false}}},
+        {"clutch", {{"enabled", false}, {"latched", true}}},
     });
+    EXPECT_FALSE(legacy.buttonInfoEnabled);
+    EXPECT_TRUE(legacy.buttonInfoLatched);
+    EXPECT_TRUE(legacy.ToJson().contains("button_info"));
+    EXPECT_FALSE(legacy.ToJson().contains("clutch"));
+    EXPECT_FALSE(legacy.ToJson()["button_info"]["enabled"].get<bool>());
+    EXPECT_TRUE(legacy.ToJson()["button_info"]["latched"].get<bool>());
     EXPECT_TRUE(legacy.mouse.enabled);
     EXPECT_EQ(legacy.mouse.speed, kMouseSpeedDefault);
     EXPECT_EQ(legacy.mouse.deadzone, kMouseDeadzoneDefault);
@@ -465,6 +471,94 @@ TEST_F(ConfigRepositoryTest, PersistsClockOffsetModesAndDefaultsLegacySettingsTo
     EXPECT_EQ(reloaded.clock2OffsetMinutes, -300);
     EXPECT_EQ(reloaded.clock3Mode, ClockOffsetMode::SimulatorLocal);
     EXPECT_EQ(reloaded.clock3OffsetMinutes, 60);
+}
+
+TEST_F(ConfigRepositoryTest, RoundTripsModeActionsAndPreservesLegacyCompatibility) {
+    // Legacy JSON without "modes" should default all mode actions to empty strings.
+    const auto legacy = AircraftConfig::FromJson(nlohmann::json{
+        {"schema_version", 1},
+        {"aircraft_relative_path", "Aircraft/Legacy.acf"},
+        {"aircraft_name", "Legacy"},
+    });
+    for (int mode = 1; mode <= kModeCount; ++mode) {
+        EXPECT_TRUE(legacy.ModeAction(mode).enterCommand.empty());
+        EXPECT_TRUE(legacy.ModeAction(mode).leaveCommand.empty());
+    }
+
+    ConfigRepository repo(m_tempDir);
+    const std::string srcPath = "Aircraft/ModeSrc.acf";
+    const std::string dstPath = "Aircraft/ModeDst.acf";
+
+    auto src = repo.LoadOrCreateAircraft(srcPath, "Mode Source");
+    src.ModeAction(1).enterCommand = "sim/mode1/enter";
+    src.ModeAction(1).leaveCommand = "sim/mode1/leave";
+    src.ModeAction(2).enterCommand = "sim/mode2/enter";
+    src.ModeAction(3).leaveCommand = "sim/mode3/leave";
+    ASSERT_TRUE(repo.SaveAircraft(src));
+
+    const auto reloaded = repo.LoadOrCreateAircraft(srcPath, "Mode Source");
+    EXPECT_EQ(reloaded.ModeAction(1).enterCommand, "sim/mode1/enter");
+    EXPECT_EQ(reloaded.ModeAction(1).leaveCommand, "sim/mode1/leave");
+    EXPECT_EQ(reloaded.ModeAction(2).enterCommand, "sim/mode2/enter");
+    EXPECT_TRUE(reloaded.ModeAction(2).leaveCommand.empty());
+    EXPECT_TRUE(reloaded.ModeAction(3).enterCommand.empty());
+    EXPECT_EQ(reloaded.ModeAction(3).leaveCommand, "sim/mode3/leave");
+
+    auto dst = repo.LoadOrCreateAircraft(dstPath, "Mode Dest");
+    ASSERT_TRUE(repo.CopyMappingsFrom(srcPath, dst, false));
+    EXPECT_EQ(dst.ModeAction(1).enterCommand, "sim/mode1/enter");
+    EXPECT_EQ(dst.ModeAction(1).leaveCommand, "sim/mode1/leave");
+    EXPECT_EQ(dst.ModeAction(2).enterCommand, "sim/mode2/enter");
+    EXPECT_EQ(dst.ModeAction(3).leaveCommand, "sim/mode3/leave");
+}
+
+TEST_F(ConfigRepositoryTest, LoadsLegacyClutchLedKeysAsButtonInfo) {
+    const auto idx = static_cast<std::size_t>(X52LedId::ButtonInfo);
+
+    // Per-mode schema with legacy "clutch" LED state and rule
+    const auto perMode = AircraftConfig::FromJson(nlohmann::json{
+        {"schema_version", 1},
+        {"aircraft_relative_path", "Aircraft/LegacyPerMode.acf"},
+        {"aircraft_name", "Legacy PerMode"},
+        {"leds", {
+            {"brightness", 90},
+            {"modes", {
+                {"1", {
+                    {"states", {{"clutch", "amber"}}},
+                    {"rules", {{"clutch", {
+                        {{"dataref", "sim/test/flag"}, {"op", "=="}, {"value", 1}, {"color", "red"}, {"blink", true}},
+                    }}}},
+                }},
+            }},
+        }},
+    });
+    EXPECT_EQ(perMode.LedMode(1).states[idx], X52LedColor::Amber);
+    ASSERT_EQ(perMode.LedMode(1).rules[idx].size(), 1u);
+    EXPECT_EQ(perMode.LedMode(1).rules[idx][0].color, X52LedColor::Red);
+    EXPECT_TRUE(perMode.LedMode(1).rules[idx][0].blink);
+
+    const auto serialized = perMode.ToJson();
+    EXPECT_EQ(serialized["leds"]["modes"]["1"]["states"]["button_info"], "amber");
+    EXPECT_FALSE(serialized["leds"]["modes"]["1"]["states"].contains("clutch"));
+    ASSERT_TRUE(serialized["leds"]["modes"]["1"]["rules"].contains("button_info"));
+    EXPECT_FALSE(serialized["leds"]["modes"]["1"]["rules"].contains("clutch"));
+
+    // Legacy flat schema with "clutch" LED state and rule
+    const auto flat = AircraftConfig::FromJson(nlohmann::json{
+        {"schema_version", 1},
+        {"aircraft_relative_path", "Aircraft/LegacyFlat.acf"},
+        {"aircraft_name", "Legacy Flat"},
+        {"leds", {
+            {"states", {{"clutch", "red"}}},
+            {"rules", {{"clutch", {
+                {{"mode", 2}, {"dataref", "sim/test/flag"}, {"op", ">"}, {"value", 0}, {"color", "amber"}, {"blink", false}},
+            }}}},
+        }},
+    });
+    EXPECT_EQ(flat.LedMode(1).states[idx], X52LedColor::Red);
+    EXPECT_EQ(flat.LedMode(2).states[idx], X52LedColor::Red);
+    ASSERT_EQ(flat.LedMode(2).rules[idx].size(), 1u);
+    EXPECT_EQ(flat.LedMode(2).rules[idx][0].color, X52LedColor::Amber);
 }
 
 } // namespace

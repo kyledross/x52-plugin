@@ -41,6 +41,7 @@
 
   <nav class="tabs" role="tablist">
     <button class="tab active" data-tab="buttons" role="tab">Buttons</button>
+    <button class="tab" data-tab="modes" role="tab">Modes</button>
     <button class="tab" data-tab="mfd" role="tab">MFD</button>
     <button class="tab" data-tab="leds" role="tab">LEDs</button>
     <button class="tab" data-tab="mouse" role="tab">Mouse</button>
@@ -97,6 +98,27 @@
       </div>
     </section>
 
+    <section id="tab-modes" class="tab-panel">
+      <div class="led-mode-bar">
+        <h2 id="modes-mode-heading">Mode Commands — Mode 1</h2>
+        <span class="hint">Optional one-off X-Plane commands sent when entering or leaving the active mode. Switch controller modes to configure Modes 1–3.</span>
+      </div>
+
+      <div class="card mode-commands-card">
+        <label class="field">
+          <span>Enter Mode Command</span>
+          <input id="mode-enter-command" type="text" placeholder="sim/command/path (optional)">
+          <span class="hint">Sent once when entering this mode (and at plugin startup if starting in this mode). Leave blank for none.</span>
+        </label>
+
+        <label class="field">
+          <span>Leave Mode Command</span>
+          <input id="mode-leave-command" type="text" placeholder="sim/command/path (optional)">
+          <span class="hint">Sent once when leaving this mode, before the next mode's Enter command. Leave blank for none.</span>
+        </label>
+      </div>
+    </section>
+
     <section id="tab-mfd" class="tab-panel">
       <div class="grid-two">
         <div class="card">
@@ -110,16 +132,16 @@
         </div>
 
         <div class="card">
-          <h2>Clutch Settings (Global)</h2>
+          <h2>Button Info Settings (Global)</h2>
           <label class="checkbox-row">
-            <input id="clutch-enabled" type="checkbox" checked>
-            <span>Enable Clutch Safe Mode (i-button)</span>
+            <input id="button-info-enabled" type="checkbox" checked>
+            <span>Enable Button Info Safe Mode (i-button)</span>
           </label>
           <label class="checkbox-row">
-            <input id="clutch-latched" type="checkbox">
-            <span>Latched Clutch Button (toggle on press instead of hold)</span>
+            <input id="button-info-latched" type="checkbox">
+            <span>Latched Button Info (toggle on press instead of hold)</span>
           </label>
-          <p class="hint">When active, Clutch flashes POV2/Clutch LEDs and previews button descriptions on the MFD without firing into X-Plane.</p>
+          <p class="hint">When active, Button Info flashes POV2/Button Info LEDs and previews button descriptions on the MFD without firing into X-Plane.</p>
         </div>
 
         <div class="card span-two">

@@ -50,7 +50,7 @@ TEST(X52ProtocolHidTest, DecodesButtonsAndModifiers) {
     SetButtonBit(report, static_cast<int>(X52Button::Pinky));
     SetButtonBit(report, static_cast<int>(X52Button::Trigger2));
     SetButtonBit(report, static_cast<int>(X52Button::Mode2));
-    SetButtonBit(report, static_cast<int>(X52Button::Clutch));
+    SetButtonBit(report, static_cast<int>(X52Button::ButtonInfo));
     SetButtonBit(report, static_cast<int>(X52Button::MfdWheelSelect));
     // Bit 39 in data[12] is unused and must be masked out.
     report[12] |= 0x80u;
@@ -64,7 +64,7 @@ TEST(X52ProtocolHidTest, DecodesButtonsAndModifiers) {
     ASSERT_TRUE(ParseX52ProHidReport(report, state, 1));
     EXPECT_EQ(state.mode, 2);
     EXPECT_TRUE(state.pinkyPressed);
-    EXPECT_TRUE(state.clutchPressed);
+    EXPECT_TRUE(state.buttonInfoPressed);
     EXPECT_EQ(state.mouseX, 12);
     EXPECT_EQ(state.mouseY, 3);
     EXPECT_TRUE(state.mouseClickPressed);
@@ -105,10 +105,10 @@ TEST(X52ProtocolLedTest, BuildsSingleColorAndBiColorLedTransfers) {
     EXPECT_EQ(fireAAmber[0].value, 0x0201u); // Red ON
     EXPECT_EQ(fireAAmber[1].value, 0x0301u); // Green ON
 
-    const auto clutchRed = BuildLedTransfers(X52LedId::Clutch, X52LedColor::Red);
-    ASSERT_EQ(clutchRed.size(), 2u);
-    EXPECT_EQ(clutchRed[0].value, 0x1201u); // Red ON
-    EXPECT_EQ(clutchRed[1].value, 0x1300u); // Green OFF
+    const auto buttonInfoRed = BuildLedTransfers(X52LedId::ButtonInfo, X52LedColor::Red);
+    ASSERT_EQ(buttonInfoRed.size(), 2u);
+    EXPECT_EQ(buttonInfoRed[0].value, 0x1201u); // Red ON
+    EXPECT_EQ(buttonInfoRed[1].value, 0x1300u); // Green OFF
 
     const auto pov2Green = BuildLedTransfers(X52LedId::Pov2, X52LedColor::Green);
     ASSERT_EQ(pov2Green.size(), 2u);
@@ -242,6 +242,11 @@ TEST(X52ProtocolLookupTest, LedKeyAndColorRoundTrip) {
     ASSERT_TRUE(ParseLedKeyName("t1_t2", led));
     EXPECT_EQ(led, X52LedId::T1T2);
     EXPECT_EQ(LedKeyName(led), "t1_t2");
+    ASSERT_TRUE(ParseLedKeyName("button_info", led));
+    EXPECT_EQ(led, X52LedId::ButtonInfo);
+    EXPECT_EQ(LedKeyName(led), "button_info");
+    ASSERT_TRUE(ParseLedKeyName("clutch", led));
+    EXPECT_EQ(led, X52LedId::ButtonInfo);
     EXPECT_FALSE(IsSingleColorLed(led));
     EXPECT_TRUE(IsSingleColorLed(X52LedId::Fire));
     EXPECT_TRUE(IsSingleColorLed(X52LedId::Throttle));
@@ -268,7 +273,7 @@ TEST(X52ProtocolLookupTest, MapsButtonsToAssociatedLeds) {
     EXPECT_EQ(LedForButton(static_cast<int>(X52Button::Pov2E)), X52LedId::Pov2);
     EXPECT_EQ(LedForButton(static_cast<int>(X52Button::Pov2S)), X52LedId::Pov2);
     EXPECT_EQ(LedForButton(static_cast<int>(X52Button::Pov2W)), X52LedId::Pov2);
-    EXPECT_EQ(LedForButton(static_cast<int>(X52Button::Clutch)), X52LedId::Clutch);
+    EXPECT_EQ(LedForButton(static_cast<int>(X52Button::ButtonInfo)), X52LedId::ButtonInfo);
 
     EXPECT_FALSE(LedForButton(static_cast<int>(X52Button::Trigger1)).has_value());
     EXPECT_FALSE(LedForButton(static_cast<int>(X52Button::C)).has_value());
@@ -286,7 +291,7 @@ TEST(X52ProtocolLookupTest, IdentifiesFirmwareReservedMfdButtons) {
     EXPECT_TRUE(IsFirmwareReservedButton(static_cast<int>(X52Button::MfdStartStop)));
     EXPECT_TRUE(IsFirmwareReservedButton(static_cast<int>(X52Button::MfdReset)));
 
-    EXPECT_FALSE(IsFirmwareReservedButton(static_cast<int>(X52Button::Clutch)));
+    EXPECT_FALSE(IsFirmwareReservedButton(static_cast<int>(X52Button::ButtonInfo)));
     EXPECT_FALSE(IsFirmwareReservedButton(static_cast<int>(X52Button::MfdPgUp)));
     EXPECT_FALSE(IsFirmwareReservedButton(static_cast<int>(X52Button::MfdPgDn)));
     EXPECT_FALSE(IsFirmwareReservedButton(static_cast<int>(X52Button::MfdWheelUp)));

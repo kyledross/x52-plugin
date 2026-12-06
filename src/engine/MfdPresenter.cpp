@@ -239,7 +239,7 @@ void MfdPresenter::Update(float elapsedSec) {
 }
 
 void MfdPresenter::UpdateDisplay(bool shifted,
-                                 bool clutchActive,
+                                 bool buttonInfoActive,
                                  std::string_view aircraftName) {
     if (aircraftName.empty()) {
         m_aircraftActive = false;
@@ -251,10 +251,10 @@ void MfdPresenter::UpdateDisplay(bool shifted,
         m_aircraftActive = true;
         SetLine(0, aircraftName);
         SetLine(1, m_action.active ? m_action.text : "");
-        SetLine(2, clutchActive ? "[Clutch]" : "");
+        SetLine(2, buttonInfoActive ? "[Button Info]" : "");
     }
     m_device.SetShiftIndicator(shifted);
-    m_device.SetBlinkIndicator(clutchActive);
+    m_device.SetBlinkIndicator(buttonInfoActive);
 }
 
 void MfdPresenter::SyncClockAndDate(const aircraft::GlobalSettings& settings,

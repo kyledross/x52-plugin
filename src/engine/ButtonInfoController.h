@@ -19,17 +19,17 @@
 namespace x52::engine {
 
 /**
- * @brief Tracks Clutch (i) button safe-mode state in momentary or latched mode.
+ * @brief Tracks Button Info (i) button safe-mode state in momentary or latched mode.
  */
-class ClutchController {
+class ButtonInfoController {
 public:
     void Configure(bool enabled, bool latched);
 
     /**
-     * @brief Processes a Clutch button press/release edge.
+     * @brief Processes a Button Info button press/release edge.
      * @return true if IsEngaged() changed as a result of this event.
      */
-    bool HandleClutchEvent(bool pressed);
+    bool HandleButtonInfoEvent(bool pressed);
 
     bool IsEnabled() const { return m_enabled; }
     bool IsLatched() const { return m_latched; }

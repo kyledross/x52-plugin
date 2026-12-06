@@ -109,6 +109,17 @@ struct ModeLedConfig {
 };
 
 /**
+ * @brief Per-mode one-off X-Plane commands triggered when entering or leaving a mode.
+ */
+struct ModeActionConfig {
+    std::string enterCommand;
+    std::string leaveCommand;
+
+    nlohmann::json ToJson() const;
+    static ModeActionConfig FromJson(const nlohmann::json& j);
+};
+
+/**
  * @brief Per-aircraft configuration stored in mappings/<id>.json.
  */
 struct AircraftConfig {
@@ -118,6 +129,7 @@ struct AircraftConfig {
     uint8_t mfdBrightness = 100;
     uint8_t ledBrightness = 100;
     std::array<ModeLedConfig, kModeCount> ledModes = DefaultLedModes();
+    std::array<ModeActionConfig, kModeCount> modeActions{};
     std::vector<ButtonMapping> mappings;
 
     static std::array<X52LedColor, kLedCount> DefaultLedColors();
@@ -126,6 +138,8 @@ struct AircraftConfig {
 
     ModeLedConfig& LedMode(int mode);
     const ModeLedConfig& LedMode(int mode) const;
+    ModeActionConfig& ModeAction(int mode);
+    const ModeActionConfig& ModeAction(int mode) const;
 
     const ButtonMapping* FindMapping(int button, int mode, bool shifted) const;
     nlohmann::json ToJson() const;
@@ -185,8 +199,8 @@ int SanitizeMouseRotationDegrees(int degrees);
  */
 struct GlobalSettings {
     int schemaVersion = kConfigSchemaVersion;
-    bool clutchEnabled = true;
-    bool clutchLatched = false;
+    bool buttonInfoEnabled = true;
+    bool buttonInfoLatched = false;
     ClockSource clockSource = ClockSource::System;
     bool clock1Is24h = true;
     ClockOffsetMode clock2Mode = ClockOffsetMode::Fixed;

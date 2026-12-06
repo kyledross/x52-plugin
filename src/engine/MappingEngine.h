@@ -17,11 +17,13 @@
 #pragma once
 
 #include "aircraft/AircraftConfig.h"
-#include "engine/ClutchController.h"
+#include "engine/ButtonInfoController.h"
 #include "hardware/IX52Device.h"
 #include "xplane/IXPlaneApi.h"
 
+#include <optional>
 #include <string>
+#include <string_view>
 #include <unordered_map>
 
 namespace x52::engine {
@@ -31,7 +33,7 @@ namespace x52::engine {
  */
 struct ButtonActionResult {
     bool matched = false;
-    bool clutchStateChanged = false;
+    bool buttonInfoStateChanged = false;
     std::string mfdDescription;
 };
 
@@ -43,15 +45,16 @@ class MappingEngine {
 public:
     explicit MappingEngine(xp::IXPlaneApi& xplane);
 
-    void SetAircraftConfig(aircraft::AircraftConfig config);
+    void SetAircraftConfig(aircraft::AircraftConfig config, bool resetModeState = true);
     const aircraft::AircraftConfig& ActiveAircraftConfig() const { return m_config; }
     void NotifyDataRefsAdded();
 
     void SetGlobalSettings(const aircraft::GlobalSettings& settings);
     void SetUiSuppressed(bool suppressed);
+    void SyncMode(int mode);
 
     bool IsUiSuppressed() const { return m_uiSuppressed; }
-    bool IsClutchEngaged() const { return m_clutch.IsEngaged(); }
+    bool IsButtonInfoEngaged() const { return m_buttonInfo.IsEngaged(); }
 
     ButtonActionResult HandleButtonEvent(const X52ButtonEvent& event);
     void ReleaseAllHeldCommands();
@@ -66,16 +69,18 @@ private:
     void* ResolveCommand(const std::string& path);
     const CachedDataRef& ResolveDataRef(const std::string& baseName);
 
+    bool ExecuteCommandOnceByPath(std::string_view path);
     bool ExecuteMapping(const aircraft::ButtonMapping& mapping);
     bool ExecuteSetDataRef(const aircraft::ButtonMapping& mapping);
     bool ExecuteAdjustDataRef(const aircraft::ButtonMapping& mapping, bool wrap);
 
     xp::IXPlaneApi& m_xplane;
     aircraft::AircraftConfig m_config;
-    ClutchController m_clutch;
+    ButtonInfoController m_buttonInfo;
     bool m_uiSuppressed = false;
     bool m_mouseEmulationEnabled = true;
     bool m_scrollClickRightClick = true;
+    std::optional<int> m_activeMode;
     std::unordered_map<int, void*> m_activeHoldCommands;
     std::unordered_map<std::string, void*> m_commandCache;
     std::unordered_map<std::string, CachedDataRef> m_dataRefCache;
