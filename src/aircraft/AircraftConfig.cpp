@@ -204,11 +204,15 @@ std::array<X52LedColor, kLedCount> DefaultLedColors() {
 
 nlohmann::json ModeLedConfig::ToJson() const {
     nlohmann::json ledStates = nlohmann::json::object();
+    nlohmann::json stateBlinksObj = nlohmann::json::object();
     nlohmann::json rulesObj = nlohmann::json::object();
     for (std::size_t i = 0; i < kLedCount; ++i) {
         const auto ledId = static_cast<X52LedId>(i);
         const std::string key(LedKeyName(ledId));
         ledStates[key] = LedColorName(SanitizeLedColor(ledId, states[i]));
+        if (stateBlinks[i]) {
+            stateBlinksObj[key] = true;
+        }
         if (!rules[i].empty()) {
             nlohmann::json arr = nlohmann::json::array();
             for (const auto& rule : rules[i]) {
@@ -221,6 +225,9 @@ nlohmann::json ModeLedConfig::ToJson() const {
     nlohmann::json out = {
         {"states", std::move(ledStates)},
     };
+    if (!stateBlinksObj.empty()) {
+        out["state_blinks"] = std::move(stateBlinksObj);
+    }
     if (!rulesObj.empty()) {
         out["rules"] = std::move(rulesObj);
     }
@@ -254,6 +261,17 @@ ModeLedConfig ModeLedConfig::FromJson(const nlohmann::json& j) {
                 if (ParseLedColorName(entry->get<std::string>(), color)) {
                     modeCfg.states[i] = SanitizeLedColor(ledId, color);
                 }
+            }
+        }
+    }
+
+    if (j.contains("state_blinks") && j["state_blinks"].is_object()) {
+        const auto& blinksObj = j["state_blinks"];
+        for (std::size_t i = 0; i < kLedCount; ++i) {
+            const auto ledId = static_cast<X52LedId>(i);
+            const nlohmann::json* entry = FindLedEntry(blinksObj, ledId);
+            if (entry != nullptr && entry->is_boolean()) {
+                modeCfg.stateBlinks[i] = entry->get<bool>();
             }
         }
     }

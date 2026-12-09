@@ -346,5 +346,49 @@ TEST(LedControllerTest, IdentifyBoostsZeroBrightnessAndUsesOnForOffSingleColorLe
     ctrl.ClearIdentifyLed();
 }
 
+TEST(LedControllerTest, DefaultStateBlinkTogglesWhenNoRuleMatchesAndIsOverriddenByRule) {
+    NiceMock<x52::testing::MockX52Device> dev;
+    NiceMock<x52::testing::MockXPlaneApi> xp;
+
+    int dr = 0;
+    int drValue = 0;
+    ON_CALL(xp, FindDataRef("sim/test/override")).WillByDefault(Return(&dr));
+    ON_CALL(xp, GetDataRefTypes(&dr)).WillByDefault(Return(static_cast<int>(xp::DataRefType::Int)));
+    ON_CALL(xp, GetDatai(&dr)).WillByDefault([&](void*) { return drValue; });
+
+    aircraft::AircraftConfig cfg;
+    cfg.LedMode(1).states[static_cast<std::size_t>(X52LedId::FireA)] = X52LedColor::Amber;
+    cfg.LedMode(1).stateBlinks[static_cast<std::size_t>(X52LedId::FireA)] = true;
+    cfg.LedMode(1).rules[static_cast<std::size_t>(X52LedId::FireA)] = {
+        {.dataref = "sim/test/override", .op = aircraft::LedCompareOp::Eq, .value = 1.0, .color = X52LedColor::Green, .blink = false},
+    };
+    // Off default state must remain Off even if stateBlinks is true
+    cfg.LedMode(1).states[static_cast<std::size_t>(X52LedId::Throttle)] = X52LedColor::Off;
+    cfg.LedMode(1).stateBlinks[static_cast<std::size_t>(X52LedId::Throttle)] = true;
+
+    LedController ctrl(dev, xp);
+    ctrl.SetConfig(cfg);
+
+    // Initial blink phase ON -> FireA is Amber, Throttle is Off
+    EXPECT_CALL(dev, SetLedColor(_, _)).Times(AnyNumber());
+    EXPECT_CALL(dev, SetLedColor(X52LedId::FireA, X52LedColor::Amber)).Times(1);
+    EXPECT_CALL(dev, SetLedColor(X52LedId::Throttle, X52LedColor::Off)).Times(1);
+    ctrl.Update(0.0f, 1, true);
+    ::testing::Mock::VerifyAndClearExpectations(&dev);
+
+    // After 250ms, blink phase OFF -> FireA becomes Off
+    EXPECT_CALL(dev, SetLedColor(_, _)).Times(AnyNumber());
+    EXPECT_CALL(dev, SetLedColor(X52LedId::FireA, X52LedColor::Off)).Times(1);
+    EXPECT_CALL(dev, SetLedColor(X52LedId::Throttle, X52LedColor::Off)).Times(1);
+    ctrl.Update(0.25f, 1);
+    ::testing::Mock::VerifyAndClearExpectations(&dev);
+
+    // Matching rule with blink=false overrides default blink even during OFF phase
+    drValue = 1;
+    EXPECT_CALL(dev, SetLedColor(_, _)).Times(AnyNumber());
+    EXPECT_CALL(dev, SetLedColor(X52LedId::FireA, X52LedColor::Green)).Times(1);
+    ctrl.Update(0.05f, 1);
+}
+
 } // namespace
 } // namespace x52::engine

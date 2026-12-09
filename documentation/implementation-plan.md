@@ -36,7 +36,7 @@ This plugin enables per-aircraft, mode-aware and shifted button mapping, MFD con
    - Per-mode (`Mode 1`, `Mode 2`, `Mode 3`) default LED colors and DataRef rules following the controller's active mode (or the top-bar mode selector when disconnected):
      - 9 bi-color LEDs (`Fire A`, `Fire B`, `POV 2`, `Fire D`, `Fire E`, `Button Info`, `T1/T2`, `T3/T4`, `T5/T6`) offer `Off`, `Red`, `Amber`, `Green`.
      - 2 single-color LEDs (`Fire`, `Throttle`) offer `Off`, `On`.
-     - Ordered per-LED DataRef rules evaluated top-to-bottom at 20 Hz (first match wins, falling back to that mode's default color) with scalar or `dataref[N]` targets, operators (`==`, `!=`, `>`, `>=`, `<`, `<=`), and optional 2 Hz software blinking.
+     - Ordered per-LED DataRef rules evaluated top-to-bottom at 20 Hz (first match wins, falling back to that mode's default color and optional 2 Hz default blink) with scalar or `dataref[N]` targets, operators (`==`, `!=`, `>`, `>=`, `<`, `<=`), and optional 2 Hz software blinking.
    - Rapid ~5.5 Hz LED identification blinking while configuring an LED card, plus live DataRef value readouts.
 6. **Configuration UI (`X52 Pro Config`) & Suppression:**
    - Opened via **Plugins → X52 Pro Config** (or command `com/kyleross/x52plugin/toggle_config`) using X-Plane SDK 4.4.0's native CEF browser window (`xplm_WindowContentTypeBrowser`).

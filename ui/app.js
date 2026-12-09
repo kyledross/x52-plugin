@@ -533,9 +533,9 @@
       const legacyRules = (draftConfig.leds.rules && typeof draftConfig.leds.rules === "object")
         ? draftConfig.leds.rules : {};
       draftConfig.leds.modes = {
-        "1": { states: { ...legacyStates }, rules: {} },
-        "2": { states: { ...legacyStates }, rules: {} },
-        "3": { states: { ...legacyStates }, rules: {} },
+        "1": { states: { ...legacyStates }, state_blinks: {}, rules: {} },
+        "2": { states: { ...legacyStates }, state_blinks: {}, rules: {} },
+        "3": { states: { ...legacyStates }, state_blinks: {}, rules: {} },
       };
       Object.keys(legacyRules).forEach((ledKey) => {
         const list = Array.isArray(legacyRules[ledKey]) ? legacyRules[ledKey] : [];
@@ -554,10 +554,13 @@
     }
     ["1", "2", "3"].forEach((m) => {
       if (!draftConfig.leds.modes[m] || typeof draftConfig.leds.modes[m] !== "object") {
-        draftConfig.leds.modes[m] = { states: {}, rules: {} };
+        draftConfig.leds.modes[m] = { states: {}, state_blinks: {}, rules: {} };
       }
       if (!draftConfig.leds.modes[m].states || typeof draftConfig.leds.modes[m].states !== "object") {
         draftConfig.leds.modes[m].states = {};
+      }
+      if (!draftConfig.leds.modes[m].state_blinks || typeof draftConfig.leds.modes[m].state_blinks !== "object") {
+        draftConfig.leds.modes[m].state_blinks = {};
       }
       if (!draftConfig.leds.modes[m].rules || typeof draftConfig.leds.modes[m].rules !== "object") {
         draftConfig.leds.modes[m].rules = {};
@@ -678,9 +681,10 @@
 
     ledsMeta.forEach((led) => {
       const defaultColor = states[led.key] || (led.singleColor ? "on" : "green");
+      const defaultBlink = Boolean(modeLeds.state_blinks && modeLeds.state_blinks[led.key]) && defaultColor !== "off";
       const rules = Array.isArray(rulesMap[led.key]) ? rulesMap[led.key] : [];
       let effectiveColor = defaultColor;
-      let effectiveBlink = false;
+      let effectiveBlink = defaultBlink;
       let matchedIdx = -1;
 
       for (let i = 0; i < rules.length; i++) {
@@ -831,8 +835,9 @@
       left.className = "led-label-group";
 
       const currentVal = states[led.key] || (led.singleColor ? "on" : "green");
+      const currentBlink = Boolean(modeLeds.state_blinks[led.key]);
       const dot = document.createElement("span");
-      dot.className = "led-dot " + currentVal;
+      dot.className = "led-dot " + currentVal + (currentBlink && currentVal !== "off" ? " blinking" : "");
       dot.setAttribute("data-led", led.key);
 
       const label = document.createElement("span");
@@ -861,6 +866,24 @@
         refreshLiveLedIndicators();
         setActiveIdentifyLed(led.key, true);
       });
+
+      const blinkLabel = document.createElement("label");
+      blinkLabel.className = "led-default-blink";
+      blinkLabel.title = "Blink default LED color when no rule matches";
+      const blinkChk = document.createElement("input");
+      blinkChk.type = "checkbox";
+      blinkChk.checked = currentBlink;
+      blinkChk.addEventListener("change", () => {
+        getModeLeds(currentMode).state_blinks[led.key] = blinkChk.checked;
+        markDirty(true);
+        scheduleHardwarePreview();
+        refreshLiveLedIndicators();
+        setActiveIdentifyLed(led.key, true);
+      });
+      const blinkText = document.createElement("span");
+      blinkText.textContent = "Blink";
+      blinkLabel.appendChild(blinkChk);
+      blinkLabel.appendChild(blinkText);
 
       const rulesBtn = document.createElement("button");
       rulesBtn.type = "button";
@@ -907,6 +930,7 @@
       });
 
       controls.appendChild(sel);
+      controls.appendChild(blinkLabel);
       controls.appendChild(rulesBtn);
       header.appendChild(left);
       header.appendChild(controls);

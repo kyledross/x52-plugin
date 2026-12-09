@@ -102,6 +102,7 @@ struct LedRule {
  */
 struct ModeLedConfig {
     std::array<X52LedColor, kLedCount> states = DefaultLedColors();
+    std::array<bool, kLedCount> stateBlinks{};
     std::array<std::vector<LedRule>, kLedCount> rules{};
 
     nlohmann::json ToJson() const;

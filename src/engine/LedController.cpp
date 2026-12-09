@@ -145,7 +145,7 @@ void LedController::Update(float elapsedSec, int currentMode, bool force) {
     const auto& modeCfg = m_ledModes[aircraft::AircraftConfig::ModeIndex(sanitizedMode)];
     for (std::size_t i = 0; i < kLedCount; ++i) {
         X52LedColor resolved = modeCfg.states[i];
-        bool shouldBlink = false;
+        bool shouldBlink = modeCfg.stateBlinks[i] && (resolved != X52LedColor::Off);
 
         for (const auto& rule : modeCfg.rules[i]) {
             if (rule.dataref.empty()) {

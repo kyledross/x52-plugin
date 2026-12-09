@@ -717,5 +717,40 @@ TEST_F(ConfigRepositoryTest, CopyMappingsReplacesAllModesMappingsModeActionsAndO
               "sim/cockpit/electrical/nav_lights_on");
 }
 
+TEST_F(ConfigRepositoryTest, RoundTripsDefaultLedStateBlinksAndDefaultsOff) {
+    ConfigRepository repo(m_tempDir);
+    const std::string srcPath = "Aircraft/BlinkSrc.acf";
+    const std::string dstPath = "Aircraft/BlinkDst.acf";
+
+    AircraftConfig cfg = repo.LoadOrCreateAircraft(srcPath, "Blink Source");
+    for (int mode = 1; mode <= kModeCount; ++mode) {
+        for (bool b : cfg.LedMode(mode).stateBlinks) {
+            EXPECT_FALSE(b);
+        }
+    }
+
+    // Omitted when all false
+    EXPECT_FALSE(cfg.ToJson()["leds"]["modes"]["1"].contains("state_blinks"));
+
+    cfg.LedMode(1).stateBlinks[static_cast<std::size_t>(X52LedId::FireA)] = true;
+    cfg.LedMode(2).stateBlinks[static_cast<std::size_t>(X52LedId::Throttle)] = true;
+    ASSERT_TRUE(repo.SaveAircraft(cfg));
+
+    const AircraftConfig reloaded = repo.LoadOrCreateAircraft(srcPath, "Blink Source");
+    EXPECT_TRUE(reloaded.LedMode(1).stateBlinks[static_cast<std::size_t>(X52LedId::FireA)]);
+    EXPECT_FALSE(reloaded.LedMode(1).stateBlinks[static_cast<std::size_t>(X52LedId::Throttle)]);
+    EXPECT_FALSE(reloaded.LedMode(2).stateBlinks[static_cast<std::size_t>(X52LedId::FireA)]);
+    EXPECT_TRUE(reloaded.LedMode(2).stateBlinks[static_cast<std::size_t>(X52LedId::Throttle)]);
+    EXPECT_FALSE(reloaded.LedMode(3).stateBlinks[static_cast<std::size_t>(X52LedId::FireA)]);
+
+    AircraftConfig dst = repo.LoadOrCreateAircraft(dstPath, "Blink Dest");
+    ASSERT_TRUE(repo.CopyMappingsFrom(srcPath, dst, false));
+    EXPECT_FALSE(dst.LedMode(1).stateBlinks[static_cast<std::size_t>(X52LedId::FireA)]);
+
+    ASSERT_TRUE(repo.CopyMappingsFrom(srcPath, dst, true));
+    EXPECT_TRUE(dst.LedMode(1).stateBlinks[static_cast<std::size_t>(X52LedId::FireA)]);
+    EXPECT_TRUE(dst.LedMode(2).stateBlinks[static_cast<std::size_t>(X52LedId::Throttle)]);
+}
+
 } // namespace
 } // namespace x52::aircraft

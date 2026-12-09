@@ -171,6 +171,7 @@ All 39 0-indexed hardware buttons from the X52 Pro HID report (`0`–`38`). Anal
 
 Each mode object (`"1"`, `"2"`, `"3"`) contains:
 - `states` (`object`, required): Map of LED key → default static color string for that mode. Missing keys fall back to their default color.
+- `state_blinks` (`object`, optional): Map of LED key → `boolean` indicating whether that LED's default state blinks at 2 Hz when no rule matches and its color is not `"off"`. Defaults to `false` for all LEDs; omitted when all are `false`.
 - `rules` (`object`, optional): Map of LED key → ordered `array<LedRule>`. Keys with no rules may be omitted (and `rules` itself may be omitted when empty).
 
 #### LED Identifier Reference
@@ -207,7 +208,7 @@ Each element in `leds.modes.<mode>.rules.<led_key>[]`:
 
 - Rules for the active mode are evaluated at **20 Hz** (every 0.05 s), plus immediately on mode change or blink phase flip.
 - Rules for each LED are evaluated **top-to-bottom (index 0 first); the first matching rule wins**.
-- If no rule matches (or a rule's dataref is empty, unresolved, or non-numeric), that rule is skipped and the LED falls back to `leds.modes.<mode>.states.<led_key>`.
+- If no rule matches (or a rule's dataref is empty, unresolved, or non-numeric), that rule is skipped and the LED falls back to `leds.modes.<mode>.states.<led_key>` (and blinks at 2 Hz if `leds.modes.<mode>.state_blinks.<led_key>` is `true` and the default color is not `"off"`).
 - Floating-point comparisons use epsilon `1e-5`:
   - `==`: `|actual - value| <= 1e-5`
   - `!=`: `|actual - value| > 1e-5`
