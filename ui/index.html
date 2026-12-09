@@ -90,6 +90,7 @@
               <th class="col-num">Value</th>
               <th class="col-num">Min</th>
               <th class="col-num">Max</th>
+              <th class="col-move"></th>
               <th class="col-del"></th>
             </tr>
           </thead>
@@ -332,6 +333,21 @@
       <div class="modal-actions">
         <button id="confirm-modal-no" type="button" class="btn secondary">No</button>
         <button id="confirm-modal-yes" type="button" class="btn primary">Yes</button>
+      </div>
+    </div>
+  </div>
+
+  <div id="move-mode-modal" class="modal-backdrop hidden" role="dialog" aria-modal="true" aria-labelledby="move-mode-modal-title">
+    <div class="modal-dialog">
+      <div class="modal-header">
+        <h2 id="move-mode-modal-title">Move Button Mapping</h2>
+        <button id="move-mode-modal-close" type="button" class="btn icon-sm modal-close" aria-label="Close dialog">&times;</button>
+      </div>
+      <p id="move-mode-modal-message" class="modal-message"></p>
+      <div class="modal-actions">
+        <button id="move-mode-modal-opt1" type="button" class="btn primary"></button>
+        <button id="move-mode-modal-opt2" type="button" class="btn primary"></button>
+        <button id="move-mode-modal-cancel" type="button" class="btn secondary">Cancel</button>
       </div>
     </div>
   </div>

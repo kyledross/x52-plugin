@@ -141,6 +141,7 @@
   let legalTextLoaded = false;
   let legalTextLoading = false;
   let confirmModalResolve = null;
+  let moveModeModalResolve = null;
 
   function isConfirmDialogOpen() {
     return confirmModalResolve !== null;
@@ -177,6 +178,59 @@
     }
     return new Promise((resolve) => {
       confirmModalResolve = resolve;
+    });
+  }
+
+  function isMoveModeDialogOpen() {
+    return moveModeModalResolve !== null;
+  }
+
+  function closeMoveModeDialog(targetMode) {
+    const modal = document.getElementById("move-mode-modal");
+    if (modal) {
+      modal.classList.add("hidden");
+    }
+    const resolver = moveModeModalResolve;
+    moveModeModalResolve = null;
+    if (resolver) {
+      resolver(typeof targetMode === "number" ? targetMode : null);
+    }
+  }
+
+  function showMoveModeDialog(row) {
+    if (moveModeModalResolve) {
+      closeMoveModeDialog(null);
+    }
+    const modal = document.getElementById("move-mode-modal");
+    const msgEl = document.getElementById("move-mode-modal-message");
+    const opt1Btn = document.getElementById("move-mode-modal-opt1");
+    const opt2Btn = document.getElementById("move-mode-modal-opt2");
+    const cancelBtn = document.getElementById("move-mode-modal-cancel");
+    if (!modal || !msgEl || !opt1Btn || !opt2Btn) {
+      return Promise.resolve(null);
+    }
+
+    const sourceMode = Number(row.mode) || currentMode || 1;
+    const otherModes = [1, 2, 3].filter((m) => m !== sourceMode);
+    const btnMeta = buttonsMeta.find((b) => b.id === row.button);
+    const btnLabel = btnMeta ? (btnMeta.id + ": " + btnMeta.name) : ("Button " + row.button);
+    const shiftLabel = row.shifted ? " (Shifted)" : "";
+
+    msgEl.textContent =
+      "You are moving the button mapping for " + btnLabel + shiftLabel +
+      " from Mode " + sourceMode + " to another mode on the joystick. Choose a destination mode:";
+
+    opt1Btn.textContent = "Mode " + otherModes[0];
+    opt1Btn.dataset.targetMode = String(otherModes[0]);
+    opt2Btn.textContent = "Mode " + otherModes[1];
+    opt2Btn.dataset.targetMode = String(otherModes[1]);
+
+    modal.classList.remove("hidden");
+    if (cancelBtn) {
+      setTimeout(() => cancelBtn.focus(), 0);
+    }
+    return new Promise((resolve) => {
+      moveModeModalResolve = resolve;
     });
   }
 
@@ -1518,6 +1572,31 @@
         markDirty(true);
       });
 
+      // Move to mode
+      const tdMove = document.createElement("td");
+      tdMove.className = "col-move";
+      const btnMove = document.createElement("button");
+      btnMove.type = "button";
+      btnMove.className = "btn secondary row-move-btn";
+      btnMove.textContent = "Move to mode...";
+      btnMove.title = "Move mapping to another mode";
+      btnMove.addEventListener("click", async () => {
+        hideAutocomplete();
+        const targetMode = await showMoveModeDialog(row);
+        if (targetMode === null || targetMode === Number(row.mode)) {
+          return;
+        }
+        row.mode = targetMode;
+        if (highlightedIndex === idx) {
+          highlightedIndex = -1;
+        }
+        markDirty(true);
+        renderMappingsTable();
+        setStatusText("Moved mapping to Mode " + targetMode + " in draft. Click Save to keep or Discard to revert.");
+      });
+      tdMove.appendChild(btnMove);
+      tr.appendChild(tdMove);
+
       // Delete
       const tdDel = document.createElement("td");
       const btnDel = document.createElement("button");
@@ -1549,7 +1628,7 @@
       const emptyTr = document.createElement("tr");
       emptyTr.className = "empty-row";
       const emptyTd = document.createElement("td");
-      emptyTd.colSpan = 9;
+      emptyTd.colSpan = 10;
       emptyTd.textContent = "No button mappings in Mode " + currentMode +
         " yet. Press a controller button or click \"+ Add Mapping\".";
       emptyTr.appendChild(emptyTd);
@@ -1964,10 +2043,39 @@
         }
       });
     }
+    const moveModeModal = document.getElementById("move-mode-modal");
+    const moveModeOpt1 = document.getElementById("move-mode-modal-opt1");
+    const moveModeOpt2 = document.getElementById("move-mode-modal-opt2");
+    const moveModeCancel = document.getElementById("move-mode-modal-cancel");
+    const moveModeClose = document.getElementById("move-mode-modal-close");
+    [moveModeOpt1, moveModeOpt2].forEach((btn) => {
+      if (btn) {
+        btn.addEventListener("click", () => {
+          const targetMode = Number(btn.dataset.targetMode);
+          closeMoveModeDialog(Number.isFinite(targetMode) ? targetMode : null);
+        });
+      }
+    });
+    if (moveModeCancel) {
+      moveModeCancel.addEventListener("click", () => closeMoveModeDialog(null));
+    }
+    if (moveModeClose) {
+      moveModeClose.addEventListener("click", () => closeMoveModeDialog(null));
+    }
+    if (moveModeModal) {
+      moveModeModal.addEventListener("click", (e) => {
+        if (e.target === moveModeModal) {
+          closeMoveModeDialog(null);
+        }
+      });
+    }
     document.addEventListener("keydown", (e) => {
       if (e.key === "Escape" && isConfirmDialogOpen()) {
         e.preventDefault();
         closeConfirmDialog(false);
+      } else if (e.key === "Escape" && isMoveModeDialogOpen()) {
+        e.preventDefault();
+        closeMoveModeDialog(null);
       }
     });
 

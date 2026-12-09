@@ -301,6 +301,7 @@ h2 {
 .col-type { width: 165px; }
 .col-target { min-width: 240px; }
 .col-num { width: 72px; }
+.col-move { width: 1%; white-space: nowrap; text-align: center; }
 .col-del { width: 38px; text-align: center; }
 
 input[type="text"],
@@ -675,6 +676,11 @@ input.input-invalid {
 .btn.secondary {
   background: var(--surface-alt);
   color: var(--text);
+}
+
+.btn.row-move-btn {
+  padding: 4px 10px;
+  white-space: nowrap;
 }
 
 .btn.danger-icon {
