@@ -38,9 +38,9 @@ This plugin enables per-aircraft, mode-aware and shifted button mapping, MFD con
      - 2 single-color LEDs (`Fire`, `Throttle`) offer `Off`, `On`.
      - Ordered per-LED DataRef rules evaluated top-to-bottom at 20 Hz (first match wins, falling back to that mode's default color) with scalar or `dataref[N]` targets, operators (`==`, `!=`, `>`, `>=`, `<`, `<=`), and optional 2 Hz software blinking.
    - Rapid ~5.5 Hz LED identification blinking while configuring an LED card, plus live DataRef value readouts.
-6. **Configuration UI (`X-52 Config`) & Suppression:**
-   - Opened via **Plugins → X-52 Config** (or command `com/kyleross/x52plugin/toggle_config`) using X-Plane SDK 4.4.0's native CEF browser window (`xplm_WindowContentTypeBrowser`).
-   - **Simulator execution is suppressed while the `X-52 Config` window is visible**: the **Buttons**, **Modes**, and **LEDs** tabs all follow the controller's active mode (with a top-bar manual mode selector shown only while the controller is disconnected); pressing controller buttons on **Buttons** highlights/scrolls or creates the matching `(button, mode, shifted)` row; pressing buttons on **LEDs** selects/identifies the associated LED; presses are ignored on **Modes**, **MFD**, **Mouse**, and **About**.
+6. **Configuration UI (`X52 Pro Config`) & Suppression:**
+   - Opened via **Plugins → X52 Pro Config** (or command `com/kyleross/x52plugin/toggle_config`) using X-Plane SDK 4.4.0's native CEF browser window (`xplm_WindowContentTypeBrowser`).
+   - **Simulator execution is suppressed while the `X52 Pro Config` window is visible**: the **Buttons**, **Modes**, and **LEDs** tabs all follow the controller's active mode (with a top-bar manual mode selector shown only while the controller is disconnected); pressing controller buttons on **Buttons** highlights/scrolls or creates the matching `(button, mode, shifted)` row; pressing buttons on **LEDs** selects/identifies the associated LED; presses are ignored on **Modes**, **MFD**, **Mouse**, and **About**.
    - Explicit **Save** (validating duplicate `(button, mode, shifted)` rows and `adjust_dataref_with_wrap` bounds across all modes, reporting the offending mode when a validation error is in another mode) and **Discard** buttons. Clicking **Discard** or closing the window reverts both hardware MFD/LEDs and unsaved UI drafts back to the last saved state, and pauses background DataRef polling while hidden.
 7. **Hotplug & Disconnect Resilience:**
    - Handles absent controller at startup, mid-flight disconnect, and reconnection at any time, restoring MFD text, brightness, LED states, shift indicator, and clock/date automatically.
@@ -220,7 +220,7 @@ Resources/plugins/x52-plugin/
 - **`WebApiCommandFetcher`:** Queries `GET http://127.0.0.1:<port>/api/v2/commands` (honoring `--web_server_port`) asynchronously on a non-blocking `poll()` worker thread so custom aircraft and plugin commands appear in autocomplete without stalling the flight loop.
 
 ### 2.5 Browser UI (`src/ui/` + `ui/`)
-- Registers **Plugins → X-52 Config** menu item and `com/kyleross/x52plugin/toggle_config` command to toggle the `XPLM440` browser window (`XPLMCreateWindowEx` with `contentType = xplm_WindowContentTypeBrowser` and RFC 3986 percent-encoded `file://` URL).
+- Registers **Plugins → X52 Pro Config** menu item and `com/kyleross/x52plugin/toggle_config` command to toggle the `XPLM440` browser window (`XPLMCreateWindowEx` with `contentType = xplm_WindowContentTypeBrowser` and RFC 3986 percent-encoded `file://` URL).
 - **JS ↔ C++ Bridge (`BrowserBridge` + `XPLMWindowAddBrowserFunction`):**
   - `getInitialState()` — returns active aircraft info, known aircraft list, connection status/error, hardware metadata, saved aircraft config, and global settings.
   - `searchCommands(req)` / `searchDataRefs(req)` — returns top matching catalog entries.
@@ -253,7 +253,7 @@ Resources/plugins/x52-plugin/
 - Implement `AircraftDetector`, `AircraftMappingRepository`, `GlobalSettingsRepository`, `DataRefUtils` (`ParseDataRef` + scalar/array dispatch), `MappingEngine` (`command_once`, `command_hold`, `set_dataref`, `adjust_dataref`), `ButtonInfoController`, and `MfdPresenter` (including minute-rollover clock sync).
 - Write comprehensive GoogleTest unit tests covering mapping lookup, Mode/Pinky transitions, `command_hold` release safety, array indexing & clamping, UI-open suppression, Button Info safe mode, Copy-From logic, and disconnect/reconnect recovery.
 
-### Phase 3: Configuration Browser UI (`X-52 Config`)
+### Phase 3: Configuration Browser UI (`X52 Pro Config`)
 - Implement `Commands.txt` / `DataRefs.txt` + `XPLM400` live dataref catalog & search RPC.
 - Build the 3-tab HTML/CSS/JS UI (`MFD`, `LEDs`, `Buttons`), live button capture with simulator suppression, "Copy From..." aircraft workflow, live MFD/LED preview, and Save/Discard with hardware revert.
 

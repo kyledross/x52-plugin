@@ -97,7 +97,7 @@ void BrowserWindow::EnsureCreated() {
         return;
     }
 
-    XPLMSetWindowTitle(m_window, "X-52 Config");
+    XPLMSetWindowTitle(m_window, "X52 Pro Config");
     XPLMSetWindowResizingLimits(m_window, 760, 520, 2200, 1400);
 
     XPLMWindowAddBrowserFunction(m_window, "getInitialState", &BrowserWindow::OnGetInitialState, this);

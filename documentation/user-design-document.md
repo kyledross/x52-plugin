@@ -32,7 +32,7 @@ set_dataref = sets a dataref to a static value.  Requires the dataref and value 
 adjust_dataref = adds a value to a dataref.  Requires the dataref and value (+/-) to be specified.  If an option min is given, the value cannot be set that would exceed that limit.  The same for the optional max.
 
 
-Every group of mappings should be saved (and applied) under whatever Active Profile is being used in the simulator for the flight.  In this manner, if the user has chosed a profile in the X-Plane settings, then the same profile for the X-52 mappings will be used.
+Every group of mappings should be saved (and applied) under whatever Active Profile is being used in the simulator for the flight.  In this manner, if the user has chosed a profile in the X-Plane settings, then the same profile for the X52 Pro mappings will be used.
 
 There is a PDF in the knowledge directory in this project that explains how the display, button info (clutch), and general operation works.  We should mimic that to the best that we can.  Refer to that manual as a guide for some of the behaviors.
 
@@ -40,7 +40,7 @@ The plugin should also have a UI that allows the same adjustments for MFD bright
 
 ### UI
 
-There should be an entry in the plugins menu in the simulator called X-52 Config.  Clicking that opens the configuration/mapping UI.
+There should be an entry in the plugins menu in the simulator called X52 Pro Config.  Clicking that opens the configuration/mapping UI.
 
 The UI can get quite tricky.  I believe the latest X-Plane version and SDK support browser windows.  Investigate that, and if we can utilize that for the mappings UI.
 

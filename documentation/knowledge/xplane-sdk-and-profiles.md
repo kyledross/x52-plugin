@@ -68,7 +68,7 @@ This document summarizes the X-Plane SDK capabilities, aircraft identification, 
 - **`sim/aircraft/view/acf_relative_path`** (`byte[512]` via `XPLMGetDatab`):
   - Unique canonical key identifying the loaded `.acf` file (e.g., `Aircraft/Laminar Research/Cessna 172 SP/Cessna_172SP.acf`). Prevents collisions between variants or third-party aircraft with similar display names.
 - **`sim/aircraft/view/acf_ui_name`** (`byte[250]` via `XPLMGetDatab`):
-  - Friendly aircraft name for display in the `X-52 Config` UI header, on MFD Line 2, and in the "Copy from another aircraft" selector.
+  - Friendly aircraft name for display in the `X52 Pro Config` UI header, on MFD Line 2, and in the "Copy from another aircraft" selector.
 - **Detection Triggers:**
   - `XPLM_MSG_PLANE_LOADED` (when `inParam == 0`, indicating the user's aircraft) and `XPLM_MSG_PLANE_UNLOADED`.
   - Periodic check in the flight-loop callback (e.g., every 20 frames) comparing `sim/aircraft/view/acf_relative_path` against the last loaded path to handle reloads or empty-aircraft states cleanly.

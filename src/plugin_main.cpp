@@ -372,12 +372,12 @@ PLUGIN_API int XPluginStart(char* outName, char* outSig, char* outDesc) {
         (pluginRoot / "ui" / "index.html").string(), *gBridge);
 
     gToggleConfigCmd = XPLMCreateCommand("com/kyleross/x52plugin/toggle_config",
-                                         "Toggle X-52 Config window");
+                                         "Toggle X52 Pro Config window");
     if (gToggleConfigCmd) {
         XPLMRegisterCommandHandler(gToggleConfigCmd, ToggleConfigCommandHandler, 1, nullptr);
         const XPLMMenuID rootMenu = XPLMFindPluginsMenu();
         if (rootMenu) {
-            XPLMAppendMenuItemWithCommand(rootMenu, "X-52 Config", gToggleConfigCmd);
+            XPLMAppendMenuItemWithCommand(rootMenu, "X52 Pro Config", gToggleConfigCmd);
         }
     }
 

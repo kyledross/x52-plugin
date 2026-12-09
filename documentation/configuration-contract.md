@@ -60,7 +60,7 @@ Relative to the plugin root:
    - `settings.json` is loaded on plugin enable.
    - `mappings/*.json` is loaded when an aircraft loads (`XPLM_MSG_PLANE_LOADED`) or changes.
    - If X-Plane is running, reload the aircraft (or restart X-Plane) for external edits to `mappings/*.json` to take effect, and restart X-Plane / reload plugins for external edits to `settings.json`.
-   - Do not edit files while the in-sim **X-52 Config** window has unsaved changes; clicking **Save** in the UI will overwrite the file with the UI's in-memory draft.
+   - Do not edit files while the in-sim **X52 Pro Config** window has unsaved changes; clicking **Save** in the UI will overwrite the file with the UI's in-memory draft.
 4. **Preserve user data:** Keep existing mappings, LED states, and LED rules intact unless explicitly asked to modify or replace them.
 5. **Avoid double-firing with X-Plane Joystick Settings:** X-Plane still receives raw HID button presses from the X52 Pro alongside this plugin (analog flight axes and Main POV 1 are intentionally left to X-Plane). Any button mapped in `mappings/*.json` should be assigned **Do Nothing** in X-Plane's Joystick Settings.
 
@@ -233,7 +233,7 @@ Each mode object (`"1"`, `"2"`, `"3"`) contains an optional description and opti
 
 - **Order on switch:** When switching from mode `A` to mode `B`, `modes[A].leave_command` (if non-empty) is dispatched **before** `modes[B].enter_command` (if non-empty).
 - **Startup / aircraft load:** When the controller first reports its initial mode for the loaded aircraft, `modes[initial_mode].enter_command` (if non-empty) is dispatched.
-- **Suppression:** Mode transition commands are suppressed while the **X-52 Config** window is open or Button Info safe mode is engaged. Saving configuration in the UI does not re-fire the active mode's `enter_command`.
+- **Suppression:** Mode transition commands are suppressed while the **X52 Pro Config** window is open or Button Info safe mode is engaged. Saving configuration in the UI does not re-fire the active mode's `enter_command`.
 
 ---
 
