@@ -357,9 +357,14 @@ std::string BrowserBridge::HandleSaveConfig(std::string_view jsonStr) {
     m_ledController.Update(0.0f, m_device.CurrentMode(), true);
     m_presenter.SyncClockAndDate(m_globalSettings, m_xplane, std::time(nullptr), true);
     m_presenter.ShowAction("Config Saved");
-    m_presenter.UpdateDisplay(m_device.IsPinkyShifted(),
-                              m_engine.IsButtonInfoEngaged(),
-                              savedCfg.aircraftName);
+    const int mode = m_device.CurrentMode();
+    const bool aircraftActive =
+        !savedCfg.aircraftRelativePath.empty() || !savedCfg.aircraftName.empty();
+    m_presenter.UpdateDisplay(
+        m_device.IsPinkyShifted(),
+        m_engine.IsButtonInfoEngaged(),
+        aircraftActive,
+        aircraftActive ? savedCfg.ModeAction(mode).description : std::string_view{});
 
     return nlohmann::json{
         {"ok", true},

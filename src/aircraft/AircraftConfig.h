@@ -112,6 +112,7 @@ struct ModeLedConfig {
  * @brief Per-mode one-off X-Plane commands triggered when entering or leaving a mode.
  */
 struct ModeActionConfig {
+    std::string description;
     std::string enterCommand;
     std::string leaveCommand;
 

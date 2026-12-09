@@ -187,7 +187,7 @@ The X52 Pro LEDs are **not RGB-addressable**:
     - **Line 2:** `Copyright 2026`
     - **Line 3:** `Kyle D. Ross`
   - **Active aircraft loaded:**
-    - **Line 1:** Active aircraft friendly name (`acf_ui_name`, horizontally scrolled when wider than 16 characters)
+    - **Line 1:** Active mode's optional `description` (blank if empty; horizontally scrolled when wider than 16 characters)
     - **Line 2:** Transient status (`Ready`, `Config Saved`) or pressed button `Description` (or `Unmapped`), auto-clearing once the button is released, at least 4 seconds have elapsed, and (for messages wider than 16 characters) one full scroll cycle including the 2-second end halt has completed
     - **Line 3:** `[Button Info]` when Button Info mode is engaged; blank otherwise
 - The **MODE `1` / `2` / `3`** indicator at the top of the MFD is controlled in hardware by the rotary switch; the **`SHIFT`** indicator is controlled by software via `0xfd`.

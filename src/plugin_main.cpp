@@ -94,10 +94,15 @@ void RefreshMfdDisplay() {
     if (!gDevice || !gEngine || !gPresenter) {
         return;
     }
+    const auto& cfg = gEngine->ActiveAircraftConfig();
+    const int mode = gDevice->CurrentMode();
+    const bool aircraftActive =
+        !cfg.aircraftRelativePath.empty() || !cfg.aircraftName.empty();
     gPresenter->UpdateDisplay(
         gDevice->IsPinkyShifted(),
         gEngine->IsButtonInfoEngaged(),
-        gEngine->ActiveAircraftConfig().aircraftName);
+        aircraftActive,
+        aircraftActive ? cfg.ModeAction(mode).description : std::string_view{});
 }
 
 void ApplyLoadedAircraft(const x52::aircraft::AircraftIdentity& identity) {

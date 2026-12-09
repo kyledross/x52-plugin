@@ -157,7 +157,7 @@ TEST_F(BrowserBridgeTest, HandlesPreviewSaveDiscardAndCopyFrom) {
         }},
     };
     EXPECT_CALL(dev, SetMfdLine(_, _)).Times(AnyNumber());
-    EXPECT_CALL(dev, SetMfdLine(0, "Active Plane")).Times(1);
+    EXPECT_CALL(dev, SetMfdLine(0, "")).Times(1);
     EXPECT_CALL(dev, SetMfdLine(1, "Config Saved")).Times(1);
     const auto saveRes = nlohmann::json::parse(bridge.HandleSaveConfig(saveReq.dump()));
     EXPECT_TRUE(saveRes["ok"].get<bool>());
@@ -817,6 +817,7 @@ TEST_F(BrowserBridgeTest, CopyAfterMidSessionAircraftSwitchUpdatesEngineAndDisk)
     auto sr22 = repo.LoadOrCreateAircraft(sr22Path, "Cirrus SR-22");
     sr22.mfdBrightness = 78;
     sr22.ledBrightness = 26;
+    sr22.ModeAction(3).description = "Landing";
     sr22.ModeAction(3).enterCommand = "sim/view/quick_look_4";
     sr22.ModeAction(3).leaveCommand = "sim/view/quick_look_4";
     sr22.mappings = {
@@ -922,6 +923,7 @@ TEST_F(BrowserBridgeTest, CopyAfterMidSessionAircraftSwitchUpdatesEngineAndDisk)
     EXPECT_EQ(copyRes["aircraftConfig"]["aircraft_name"], "Cirrus Vision SF50");
     EXPECT_EQ(copyRes["aircraftConfig"]["mfd"]["brightness"], 78);
     EXPECT_EQ(copyRes["aircraftConfig"]["leds"]["brightness"], 26);
+    EXPECT_EQ(copyRes["aircraftConfig"]["modes"]["3"]["description"], "Landing");
     EXPECT_EQ(copyRes["aircraftConfig"]["modes"]["3"]["enter_command"], "sim/view/quick_look_4");
     EXPECT_EQ(copyRes["aircraftConfig"]["modes"]["3"]["leave_command"], "sim/view/quick_look_4");
     ASSERT_EQ(copyRes["aircraftConfig"]["mappings"].size(), 2u);
@@ -949,6 +951,7 @@ TEST_F(BrowserBridgeTest, CopyAfterMidSessionAircraftSwitchUpdatesEngineAndDisk)
     EXPECT_EQ(reloadedSf50.FindMapping(6, 1, false)->target,
               "diffbrakeplugin/braking/hold_brakes_progressive_abs");
     ASSERT_NE(reloadedSf50.FindMapping(8, 3, false), nullptr);
+    EXPECT_EQ(reloadedSf50.ModeAction(3).description, "Landing");
     EXPECT_EQ(reloadedSf50.ModeAction(3).enterCommand, "sim/view/quick_look_4");
     EXPECT_EQ(reloadedSf50.ModeAction(3).leaveCommand, "sim/view/quick_look_4");
     EXPECT_EQ(reloadedSf50.mfdBrightness, 78);

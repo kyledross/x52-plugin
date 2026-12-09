@@ -46,7 +46,8 @@ public:
 
     void UpdateDisplay(bool shifted,
                        bool buttonInfoActive,
-                       std::string_view aircraftName);
+                       bool aircraftActive,
+                       std::string_view modeDescription = {});
 
     void ShowAction(std::string_view description,
                     std::optional<int> heldButton = std::nullopt);

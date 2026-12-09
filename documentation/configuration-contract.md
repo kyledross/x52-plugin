@@ -74,7 +74,7 @@ Relative to the plugin root:
 | :--- | :--- | :--- | :--- | :--- |
 | `schema_version` | `integer` | Yes | `1` | Schema version. Must be `1`. |
 | `aircraft_relative_path` | `string` | Yes | `""` | Exact canonical X-Plane `.acf` path from `sim/aircraft/view/acf_relative_path` (max 512 bytes, forward slashes, relative to `<X-Plane 12>/`). Used as the primary key. |
-| `aircraft_name` | `string` | Yes | `.acf` stem | Human-readable aircraft display name from `sim/aircraft/view/acf_ui_name`. Shown on MFD line 1 and in the UI. |
+| `aircraft_name` | `string` | Yes | `.acf` stem | Human-readable aircraft display name from `sim/aircraft/view/acf_ui_name`. Shown in the UI. |
 | `mfd` | `object` | Yes | `{"brightness": 100}` | Per-aircraft MFD settings. |
 | `mfd.brightness` | `integer` | Yes | `100` | MFD backlight brightness, `0` (off) to `128` (maximum). Clamped to `[0, 128]`. |
 | `leds` | `object` | Yes | See below | Per-aircraft LED brightness, per-mode default states, and dataref-driven LED rules. |
@@ -219,12 +219,13 @@ Each element in `leds.modes.<mode>.rules.<led_key>[]`:
 
 ---
 
-### `modes["1" | "2" | "3"]` — Per-Mode Enter/Leave Commands
+### `modes["1" | "2" | "3"]` — Per-Mode Description and Enter/Leave Commands
 
-Each mode object (`"1"`, `"2"`, `"3"`) contains optional one-off X-Plane command paths executed on mode transitions:
+Each mode object (`"1"`, `"2"`, `"3"`) contains an optional description and optional one-off X-Plane command paths executed on mode transitions:
 
 | Field | Type | Required | Default | Constraints / Semantics |
 | :--- | :--- | :--- | :--- | :--- |
+| `description` | `string` | No | `""` | Optional mode description displayed on MFD line 1 while this mode is active (horizontally scrolled if wider than 16 characters; left blank if empty). |
 | `enter_command` | `string` | No | `""` | X-Plane command path executed via `XPLMCommandOnce` when entering this mode (or when the plugin starts / loads an aircraft while already in this mode). Empty or whitespace-only disables the action. |
 | `leave_command` | `string` | No | `""` | X-Plane command path executed via `XPLMCommandOnce` when leaving this mode. Empty or whitespace-only disables the action. |
 
@@ -325,14 +326,17 @@ Each mode object (`"1"`, `"2"`, `"3"`) contains optional one-off X-Plane command
   },
   "modes": {
     "1": {
+      "description": "Takeoff / Climb",
       "enter_command": "",
       "leave_command": ""
     },
     "2": {
+      "description": "Cruise",
       "enter_command": "sim/autopilot/heading",
       "leave_command": ""
     },
     "3": {
+      "description": "",
       "enter_command": "",
       "leave_command": ""
     }

@@ -101,11 +101,17 @@
 
     <section id="tab-modes" class="tab-panel">
       <div class="led-mode-bar">
-        <h2 id="modes-mode-heading">Mode Commands — Mode 1</h2>
-        <span class="hint">Optional one-off X-Plane commands sent when entering or leaving the active mode. Switch controller modes to configure Modes 1–3.</span>
+        <h2 id="modes-mode-heading">Mode Settings — Mode 1</h2>
+        <span class="hint">Optional mode description (shown on MFD line 1) and one-off X-Plane commands sent when entering or leaving the active mode. Switch controller modes to configure Modes 1–3.</span>
       </div>
 
       <div class="card mode-commands-card">
+        <label class="field">
+          <span>Mode Description</span>
+          <input id="mode-description" type="text" placeholder="e.g. Cruise / Autopilot (optional)">
+          <span class="hint">Displayed on MFD line 1 when this mode is active. Leave blank for none.</span>
+        </label>
+
         <label class="field">
           <span>Enter Mode Command</span>
           <input id="mode-enter-command" type="text" placeholder="sim/command/path (optional)">

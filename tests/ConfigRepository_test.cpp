@@ -481,6 +481,7 @@ TEST_F(ConfigRepositoryTest, RoundTripsModeActionsAndPreservesLegacyCompatibilit
         {"aircraft_name", "Legacy"},
     });
     for (int mode = 1; mode <= kModeCount; ++mode) {
+        EXPECT_TRUE(legacy.ModeAction(mode).description.empty());
         EXPECT_TRUE(legacy.ModeAction(mode).enterCommand.empty());
         EXPECT_TRUE(legacy.ModeAction(mode).leaveCommand.empty());
     }
@@ -490,25 +491,33 @@ TEST_F(ConfigRepositoryTest, RoundTripsModeActionsAndPreservesLegacyCompatibilit
     const std::string dstPath = "Aircraft/ModeDst.acf";
 
     auto src = repo.LoadOrCreateAircraft(srcPath, "Mode Source");
+    src.ModeAction(1).description = "Takeoff";
     src.ModeAction(1).enterCommand = "sim/mode1/enter";
     src.ModeAction(1).leaveCommand = "sim/mode1/leave";
+    src.ModeAction(2).description = "Cruise / Autopilot";
     src.ModeAction(2).enterCommand = "sim/mode2/enter";
     src.ModeAction(3).leaveCommand = "sim/mode3/leave";
     ASSERT_TRUE(repo.SaveAircraft(src));
 
     const auto reloaded = repo.LoadOrCreateAircraft(srcPath, "Mode Source");
+    EXPECT_EQ(reloaded.ModeAction(1).description, "Takeoff");
     EXPECT_EQ(reloaded.ModeAction(1).enterCommand, "sim/mode1/enter");
     EXPECT_EQ(reloaded.ModeAction(1).leaveCommand, "sim/mode1/leave");
+    EXPECT_EQ(reloaded.ModeAction(2).description, "Cruise / Autopilot");
     EXPECT_EQ(reloaded.ModeAction(2).enterCommand, "sim/mode2/enter");
     EXPECT_TRUE(reloaded.ModeAction(2).leaveCommand.empty());
+    EXPECT_TRUE(reloaded.ModeAction(3).description.empty());
     EXPECT_TRUE(reloaded.ModeAction(3).enterCommand.empty());
     EXPECT_EQ(reloaded.ModeAction(3).leaveCommand, "sim/mode3/leave");
 
     auto dst = repo.LoadOrCreateAircraft(dstPath, "Mode Dest");
     ASSERT_TRUE(repo.CopyMappingsFrom(srcPath, dst, false));
+    EXPECT_EQ(dst.ModeAction(1).description, "Takeoff");
     EXPECT_EQ(dst.ModeAction(1).enterCommand, "sim/mode1/enter");
     EXPECT_EQ(dst.ModeAction(1).leaveCommand, "sim/mode1/leave");
+    EXPECT_EQ(dst.ModeAction(2).description, "Cruise / Autopilot");
     EXPECT_EQ(dst.ModeAction(2).enterCommand, "sim/mode2/enter");
+    EXPECT_TRUE(dst.ModeAction(3).description.empty());
     EXPECT_EQ(dst.ModeAction(3).leaveCommand, "sim/mode3/leave");
 }
 

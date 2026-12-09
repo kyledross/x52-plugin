@@ -277,6 +277,7 @@ ModeLedConfig ModeLedConfig::FromJson(const nlohmann::json& j) {
 
 nlohmann::json ModeActionConfig::ToJson() const {
     return nlohmann::json{
+        {"description", description},
         {"enter_command", enterCommand},
         {"leave_command", leaveCommand},
     };
@@ -284,6 +285,9 @@ nlohmann::json ModeActionConfig::ToJson() const {
 
 ModeActionConfig ModeActionConfig::FromJson(const nlohmann::json& j) {
     ModeActionConfig cfg;
+    if (j.contains("description") && j["description"].is_string()) {
+        cfg.description = j["description"].get<std::string>();
+    }
     if (j.contains("enter_command") && j["enter_command"].is_string()) {
         cfg.enterCommand = j["enter_command"].get<std::string>();
     }

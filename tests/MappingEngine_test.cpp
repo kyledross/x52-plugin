@@ -504,7 +504,7 @@ TEST(MfdPresenterTest, FormatsDisplayAndDeduplicatesClockSync) {
     EXPECT_CALL(dev, SetShiftIndicator(true)).Times(1);
     EXPECT_CALL(dev, SetBlinkIndicator(false)).Times(1);
 
-    presenter.UpdateDisplay(true, false, "Cessna Skyhawk (G1000)");
+    presenter.UpdateDisplay(true, false, true, "Cessna Skyhawk (G1000)");
     ::testing::Mock::VerifyAndClearExpectations(&dev);
 
     EXPECT_CALL(dev, SetMfdLine(1, "Landing Gear Up")).Times(1);
@@ -517,7 +517,17 @@ TEST(MfdPresenterTest, FormatsDisplayAndDeduplicatesClockSync) {
     EXPECT_CALL(dev, SetShiftIndicator(false)).Times(1);
     EXPECT_CALL(dev, SetBlinkIndicator(true)).Times(1);
 
-    presenter.UpdateDisplay(false, true, "Cessna Skyhawk (G1000)");
+    presenter.UpdateDisplay(false, true, true, "Cessna Skyhawk (G1000)");
+    ::testing::Mock::VerifyAndClearExpectations(&dev);
+
+    // Active aircraft with blank mode description leaves Line 0 blank
+    EXPECT_CALL(dev, SetMfdLine(0, "")).Times(1);
+    EXPECT_CALL(dev, SetMfdLine(1, "Landing Gear Up")).Times(1);
+    EXPECT_CALL(dev, SetMfdLine(2, "")).Times(1);
+    EXPECT_CALL(dev, SetShiftIndicator(false)).Times(1);
+    EXPECT_CALL(dev, SetBlinkIndicator(false)).Times(1);
+
+    presenter.UpdateDisplay(false, false, true, "");
     ::testing::Mock::VerifyAndClearExpectations(&dev);
 
     EXPECT_CALL(dev, SetMfdLine(0, "X52 Pro Config")).Times(1);
@@ -526,7 +536,7 @@ TEST(MfdPresenterTest, FormatsDisplayAndDeduplicatesClockSync) {
     EXPECT_CALL(dev, SetShiftIndicator(false)).Times(1);
     EXPECT_CALL(dev, SetBlinkIndicator(false)).Times(1);
 
-    presenter.UpdateDisplay(false, false, "");
+    presenter.UpdateDisplay(false, false, false);
 
     aircraft::GlobalSettings gs;
     gs.clockSource = aircraft::ClockSource::System;
@@ -722,7 +732,7 @@ TEST(MfdPresenterTest, ScrollsLongLineWithStartPauseRateEndHaltAndRestart) {
         EXPECT_CALL(dev, SetMfdLine(1, "")).Times(1);
         EXPECT_CALL(dev, SetMfdLine(2, "")).Times(1);
     }
-    presenter.UpdateDisplay(false, false, "Cessna Skyhawk (G1000)");
+    presenter.UpdateDisplay(false, false, true, "Cessna Skyhawk (G1000)");
     ::testing::Mock::VerifyAndClearExpectations(&dev);
 
     // Still within initial 1.0s pause
@@ -871,7 +881,7 @@ TEST(MfdPresenterTest, ScrollsAllThreeLinesIndependentlyAndPreservesUnchangedLin
     EXPECT_CALL(dev, SetMfdLine(1, "Landing Gear Dow")).Times(1);
     EXPECT_CALL(dev, SetMfdLine(2, "")).Times(1);
     presenter.ShowAction("Landing Gear Down");
-    presenter.UpdateDisplay(false, false, "ABCDEFGHIJKLMNOPQRST");
+    presenter.UpdateDisplay(false, false, true, "ABCDEFGHIJKLMNOPQRST");
 }
 
 TEST(MfdPresenterTest, SanitizesUtf8BeforeScrollingAndHandlesFrameAccumulationAndShutdown) {
@@ -917,7 +927,7 @@ TEST(MfdPresenterTest, ClearsReleasedButtonActionAfterFourSeconds) {
     NiceMock<x52::testing::MockX52Device> dev;
     MfdPresenter presenter(dev);
 
-    presenter.UpdateDisplay(false, false, "Cessna 172");
+    presenter.UpdateDisplay(false, false, true, "Cessna 172");
     ::testing::Mock::VerifyAndClearExpectations(&dev);
 
     EXPECT_CALL(dev, SetMfdLine(1, "Flaps Down")).Times(1);
@@ -959,7 +969,7 @@ TEST(MfdPresenterTest, HoldsButtonActionPastFourSecondsAndClearsOnRelease) {
     NiceMock<x52::testing::MockX52Device> dev;
     MfdPresenter presenter(dev);
 
-    presenter.UpdateDisplay(false, false, "Cessna 172");
+    presenter.UpdateDisplay(false, false, true, "Cessna 172");
     ::testing::Mock::VerifyAndClearExpectations(&dev);
 
     EXPECT_CALL(dev, SetMfdLine(1, "Push To Talk")).Times(1);
@@ -981,7 +991,7 @@ TEST(MfdPresenterTest, ReplacesActionOnNewButtonPressAndTracksOnlyLatestButton) 
     NiceMock<x52::testing::MockX52Device> dev;
     MfdPresenter presenter(dev);
 
-    presenter.UpdateDisplay(false, false, "Cessna 172");
+    presenter.UpdateDisplay(false, false, true, "Cessna 172");
     ::testing::Mock::VerifyAndClearExpectations(&dev);
 
     EXPECT_CALL(dev, SetMfdLine(1, "Action A")).Times(1);
@@ -1041,7 +1051,7 @@ TEST(MfdPresenterTest, ClearsTransientMessagesAndLongScrollingActionAndProtectsS
     EXPECT_CALL(dev, SetMfdLine(0, "Cessna Skyhawk (")).Times(1);
     EXPECT_CALL(dev, SetMfdLine(1, "Ready")).Times(1);
     EXPECT_CALL(dev, SetMfdLine(2, "")).Times(1);
-    presenter.UpdateDisplay(false, false, "Cessna Skyhawk (G1000)");
+    presenter.UpdateDisplay(false, false, true, "Cessna Skyhawk (G1000)");
     ::testing::Mock::VerifyAndClearExpectations(&dev);
 
     EXPECT_CALL(dev, SetMfdLine(0, _)).Times(::testing::AnyNumber());
@@ -1060,7 +1070,7 @@ TEST(MfdPresenterTest, ClearsTransientMessagesAndLongScrollingActionAndProtectsS
     ::testing::Mock::VerifyAndClearExpectations(&dev);
 
     // Long (>16 char) action scrolls on Line 1 while active and clears cleanly at 4.0s
-    presenter.UpdateDisplay(false, false, "ABCDEFGHIJKLMNOPQRST");
+    presenter.UpdateDisplay(false, false, true, "ABCDEFGHIJKLMNOPQRST");
     ::testing::Mock::VerifyAndClearExpectations(&dev);
 
     EXPECT_CALL(dev, SetMfdLine(1, "0123456789ABCDEF")).Times(1);
@@ -1093,7 +1103,7 @@ TEST(MfdPresenterTest, ClearsTransientMessagesAndLongScrollingActionAndProtectsS
     EXPECT_CALL(dev, SetMfdLine(0, "X52 Pro Config")).Times(1);
     EXPECT_CALL(dev, SetMfdLine(1, "Copyright 2026")).Times(1);
     EXPECT_CALL(dev, SetMfdLine(2, "Kyle D. Ross")).Times(1);
-    presenter.UpdateDisplay(false, false, "");
+    presenter.UpdateDisplay(false, false, false);
     ::testing::Mock::VerifyAndClearExpectations(&dev);
 
     EXPECT_CALL(dev, SetMfdLine(_, _)).Times(0);
@@ -1102,7 +1112,7 @@ TEST(MfdPresenterTest, ClearsTransientMessagesAndLongScrollingActionAndProtectsS
     ::testing::Mock::VerifyAndClearExpectations(&dev);
 
     // Shutdown clears active action state as well
-    presenter.UpdateDisplay(false, false, "Cessna 172");
+    presenter.UpdateDisplay(false, false, true, "Cessna 172");
     presenter.ShowAction("Held Action", 4);
     ::testing::Mock::VerifyAndClearExpectations(&dev);
 
@@ -1121,7 +1131,7 @@ TEST(MfdPresenterTest, ExtendsLongActionDisplayUntilFullScrollAndEndPauseComplet
     NiceMock<x52::testing::MockX52Device> dev;
     MfdPresenter presenter(dev);
 
-    presenter.UpdateDisplay(false, false, "Cessna 172");
+    presenter.UpdateDisplay(false, false, true, "Cessna 172");
     ::testing::Mock::VerifyAndClearExpectations(&dev);
 
     // 26 chars: maxOffset = 10; cycle = 1.0s start + 9 * (1/3)s steps + 2.0s end = 6.0s
@@ -1149,7 +1159,7 @@ TEST(MfdPresenterTest, LongActionReleasedBetweenFourSecondsAndScrollCompletionWa
     NiceMock<x52::testing::MockX52Device> dev;
     MfdPresenter presenter(dev);
 
-    presenter.UpdateDisplay(false, false, "Cessna 172");
+    presenter.UpdateDisplay(false, false, true, "Cessna 172");
     ::testing::Mock::VerifyAndClearExpectations(&dev);
 
     // 26 chars: cycle = 6.0s
@@ -1192,7 +1202,7 @@ TEST(MfdPresenterTest, LongActionReplacedByNewButtonPressAndUsesSanitizedLength)
     NiceMock<x52::testing::MockX52Device> dev;
     MfdPresenter presenter(dev);
 
-    presenter.UpdateDisplay(false, false, "Cessna 172");
+    presenter.UpdateDisplay(false, false, true, "Cessna 172");
     ::testing::Mock::VerifyAndClearExpectations(&dev);
 
     // Start 26-char action (cycle = 6.0s), advance mid-scroll, then press a new button

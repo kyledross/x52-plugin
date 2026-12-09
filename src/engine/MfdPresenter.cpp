@@ -240,8 +240,9 @@ void MfdPresenter::Update(float elapsedSec) {
 
 void MfdPresenter::UpdateDisplay(bool shifted,
                                  bool buttonInfoActive,
-                                 std::string_view aircraftName) {
-    if (aircraftName.empty()) {
+                                 bool aircraftActive,
+                                 std::string_view modeDescription) {
+    if (!aircraftActive) {
         m_aircraftActive = false;
         m_action = ActiveActionState{};
         SetLine(0, "X52 Pro Config");
@@ -249,7 +250,7 @@ void MfdPresenter::UpdateDisplay(bool shifted,
         SetLine(2, "Kyle D. Ross");
     } else {
         m_aircraftActive = true;
-        SetLine(0, aircraftName);
+        SetLine(0, modeDescription);
         SetLine(1, m_action.active ? m_action.text : "");
         SetLine(2, buttonInfoActive ? "[Button Info]" : "");
     }

@@ -85,9 +85,9 @@
       },
     },
     modes: {
-      "1": { enter_command: "", leave_command: "" },
-      "2": { enter_command: "", leave_command: "" },
-      "3": { enter_command: "", leave_command: "" },
+      "1": { description: "", enter_command: "", leave_command: "" },
+      "2": { description: "", enter_command: "", leave_command: "" },
+      "3": { description: "", enter_command: "", leave_command: "" },
     },
     mappings: [],
   };
@@ -578,7 +578,10 @@
     }
     ["1", "2", "3"].forEach((m) => {
       if (!draftConfig.modes[m] || typeof draftConfig.modes[m] !== "object") {
-        draftConfig.modes[m] = { enter_command: "", leave_command: "" };
+        draftConfig.modes[m] = { description: "", enter_command: "", leave_command: "" };
+      }
+      if (typeof draftConfig.modes[m].description !== "string") {
+        draftConfig.modes[m].description = "";
       }
       if (typeof draftConfig.modes[m].enter_command !== "string") {
         draftConfig.modes[m].enter_command = "";
@@ -599,9 +602,13 @@
   function renderModes() {
     const heading = document.getElementById("modes-mode-heading");
     if (heading) {
-      heading.textContent = "Mode Commands — Mode " + currentMode;
+      heading.textContent = "Mode Settings — Mode " + currentMode;
     }
     const modeActions = getModeActions(currentMode);
+    const descEl = document.getElementById("mode-description");
+    if (descEl) {
+      descEl.value = modeActions.description || "";
+    }
     const enterEl = document.getElementById("mode-enter-command");
     if (enterEl) {
       enterEl.value = modeActions.enter_command || "";
@@ -2126,6 +2133,14 @@
         setStatusText("Copy error: " + String(err), true);
       }
     });
+
+    const modeDescEl = document.getElementById("mode-description");
+    if (modeDescEl) {
+      modeDescEl.addEventListener("input", () => {
+        getModeActions(currentMode).description = modeDescEl.value;
+        markDirty(true);
+      });
+    }
 
     const wireModeCommandInput = (elId, fieldKey) => {
       const el = document.getElementById(elId);
