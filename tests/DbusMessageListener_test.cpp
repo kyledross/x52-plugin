@@ -52,25 +52,50 @@ TEST(DbusMessageListenerTest, QueueBoundsAndDrainsMessages) {
     EXPECT_TRUE(listener.DrainMessages().empty());
 }
 
-TEST(DbusMessageListenerTest, ExternalMfdMessageScrollsAndClears) {
+TEST(DbusMessageListenerTest, ExternalMfdMessagePrefixedOnLine3ScrollsAndPersists) {
     NiceMock<x52::testing::MockX52Device> dev;
     x52::engine::MfdPresenter presenter(dev);
 
     presenter.UpdateDisplay(false, false, true, "Cessna 172");
     ::testing::Mock::VerifyAndClearExpectations(&dev);
 
-    // "LIGHTING CONTROLS" is 17 chars: maxOffset = 1, cycle = 1.0s + 0*0.33s + 2.0s = 3.0s;
-    // minDisplaySec is max(4.0s, 3.0s) = 4.0s.
-    EXPECT_CALL(dev, SetMfdLine(1, "LIGHTING CONTROL")).Times(1);
-    presenter.ShowAction("LIGHTING CONTROLS");
+    EXPECT_CALL(dev, SetMfdLine(2, "IFR-1: COM1")).Times(1);
+    presenter.ShowIfr1Message("COM1");
     ::testing::Mock::VerifyAndClearExpectations(&dev);
 
-    EXPECT_CALL(dev, SetMfdLine(1, "IGHTING CONTROLS")).Times(1);
+    // "IFR-1: LIGHTING CONTROLS" is 24 chars (> 16), so it scrolls on line 3
+    // and never times out.
+    EXPECT_CALL(dev, SetMfdLine(2, "IFR-1: LIGHTING ")).Times(1);
+    presenter.ShowIfr1Message("LIGHTING CONTROLS");
+    ::testing::Mock::VerifyAndClearExpectations(&dev);
+
+    EXPECT_CALL(dev, SetMfdLine(2, "FR-1: LIGHTING C")).Times(1);
     presenter.Update(1.05f);
     ::testing::Mock::VerifyAndClearExpectations(&dev);
 
+    // Advancing past the 4 s action timeout does not clear line 3; it keeps scrolling.
+    EXPECT_CALL(dev, SetMfdLine(2, testing::_)).Times(testing::AtLeast(1));
+    presenter.Update(5.0f);
+    ::testing::Mock::VerifyAndClearExpectations(&dev);
+
+    // Button Info temporarily overrides line 3, then restores the IFR-1 message.
+    EXPECT_CALL(dev, SetMfdLine(0, "Cessna 172")).Times(1);
     EXPECT_CALL(dev, SetMfdLine(1, "")).Times(1);
-    presenter.Update(3.0f);
+    EXPECT_CALL(dev, SetMfdLine(2, "[Button Info]")).Times(1);
+    presenter.UpdateDisplay(false, true, true, "Cessna 172");
+    ::testing::Mock::VerifyAndClearExpectations(&dev);
+
+    EXPECT_CALL(dev, SetMfdLine(0, "Cessna 172")).Times(1);
+    EXPECT_CALL(dev, SetMfdLine(1, "")).Times(1);
+    EXPECT_CALL(dev, SetMfdLine(2, "IFR-1: LIGHTING ")).Times(1);
+    presenter.UpdateDisplay(false, false, true, "Cessna 172");
+    ::testing::Mock::VerifyAndClearExpectations(&dev);
+
+    // Unloading the aircraft clears the stored IFR-1 message.
+    EXPECT_CALL(dev, SetMfdLine(0, "X52 Pro Config")).Times(1);
+    EXPECT_CALL(dev, SetMfdLine(1, "Copyright 2026")).Times(1);
+    EXPECT_CALL(dev, SetMfdLine(2, "Kyle D. Ross")).Times(1);
+    presenter.UpdateDisplay(false, false, false);
 }
 
 } // namespace

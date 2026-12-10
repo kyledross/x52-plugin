@@ -51,6 +51,7 @@ public:
 
     void ShowAction(std::string_view description,
                     std::optional<int> heldButton = std::nullopt);
+    void ShowIfr1Message(std::string_view message);
     void NotifyButtonReleased(int buttonId);
     void ReleaseHeldButton();
     void ClearAction();
@@ -82,7 +83,9 @@ private:
     IX52Device& m_device;
     std::array<LineScrollState, kMfdLines> m_lines{};
     bool m_aircraftActive = false;
+    bool m_buttonInfoActive = false;
     ActiveActionState m_action{};
+    std::string m_ifr1Message;
     void* m_zuluSecRef = nullptr;
     void* m_localSecRef = nullptr;
     void* m_dateDaysRef = nullptr;

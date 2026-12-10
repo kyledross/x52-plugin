@@ -271,7 +271,7 @@ float FlightLoopCallback(float inElapsedSinceLastCall,
     if (gDbusListener) {
         const auto externalMessages = gDbusListener->DrainMessages();
         if (connected && !uiVisible && !externalMessages.empty()) {
-            gPresenter->ShowAction(externalMessages.back());
+            gPresenter->ShowIfr1Message(externalMessages.back());
         }
     }
 

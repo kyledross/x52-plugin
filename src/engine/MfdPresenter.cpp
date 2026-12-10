@@ -121,7 +121,9 @@ void MfdPresenter::ApplyAircraftLighting(const aircraft::AircraftConfig& config,
 
 void MfdPresenter::ApplyShutdownState() {
     m_aircraftActive = false;
+    m_buttonInfoActive = false;
     m_action = ActiveActionState{};
+    m_ifr1Message.clear();
     m_device.SetMfdBrightness(0);
     m_device.SetLedBrightness(0);
     for (std::size_t i = 0; i < kLedCount; ++i) {
@@ -147,6 +149,18 @@ void MfdPresenter::ShowAction(std::string_view description,
         std::string(description), heldButton, 0.0, minDisplaySec, true};
     if (m_aircraftActive) {
         SetLine(1, m_action.text);
+    }
+}
+
+void MfdPresenter::ShowIfr1Message(std::string_view message) {
+    if (message.empty()) {
+        m_ifr1Message.clear();
+    } else {
+        m_ifr1Message = "IFR-1: ";
+        m_ifr1Message.append(message);
+    }
+    if (m_aircraftActive && !m_buttonInfoActive) {
+        SetLine(2, m_ifr1Message);
     }
 }
 
@@ -244,15 +258,18 @@ void MfdPresenter::UpdateDisplay(bool shifted,
                                  std::string_view modeDescription) {
     if (!aircraftActive) {
         m_aircraftActive = false;
+        m_buttonInfoActive = false;
         m_action = ActiveActionState{};
+        m_ifr1Message.clear();
         SetLine(0, "X52 Pro Config");
         SetLine(1, "Copyright 2026");
         SetLine(2, "Kyle D. Ross");
     } else {
         m_aircraftActive = true;
+        m_buttonInfoActive = buttonInfoActive;
         SetLine(0, modeDescription);
         SetLine(1, m_action.active ? m_action.text : "");
-        SetLine(2, buttonInfoActive ? "[Button Info]" : "");
+        SetLine(2, buttonInfoActive ? "[Button Info]" : m_ifr1Message);
     }
     m_device.SetShiftIndicator(shifted);
     m_device.SetBlinkIndicator(buttonInfoActive);
