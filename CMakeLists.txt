@@ -36,6 +36,7 @@ include(FetchContent)
 find_package(PkgConfig REQUIRED)
 find_package(Threads REQUIRED)
 pkg_check_modules(LIBUSB REQUIRED IMPORTED_TARGET libusb-1.0)
+pkg_check_modules(DBUS REQUIRED IMPORTED_TARGET dbus-1)
 
 FetchContent_Declare(
     xpsdk
@@ -117,6 +118,8 @@ add_library(x52_core STATIC
     src/engine/MfdPresenter.h
     src/engine/MouseController.cpp
     src/engine/MouseController.h
+    src/ipc/DbusMessageListener.cpp
+    src/ipc/DbusMessageListener.h
     src/ui/BrowserBridge.cpp
     src/ui/BrowserBridge.h
     src/xplane/IXPlaneApi.h
@@ -127,6 +130,7 @@ target_include_directories(x52_core PUBLIC
 target_link_libraries(x52_core PUBLIC
     x52_hardware
     nlohmann_json::nlohmann_json
+    PkgConfig::DBUS
 )
 target_compile_options(x52_core PRIVATE -Wall -Wextra -Wpedantic)
 
@@ -183,6 +187,7 @@ add_executable(x52plugin_tests
     tests/MouseController_test.cpp
     tests/SimulatorCatalog_test.cpp
     tests/BrowserBridge_test.cpp
+    tests/DbusMessageListener_test.cpp
 )
 target_include_directories(x52plugin_tests PRIVATE
     ${CMAKE_CURRENT_SOURCE_DIR}/src

@@ -24,6 +24,7 @@
 #include "engine/MouseController.h"
 #include "hardware/UinputVirtualMouse.h"
 #include "hardware/X52Device.h"
+#include "ipc/DbusMessageListener.h"
 #include "ui/BrowserBridge.h"
 #include "ui/BrowserWindow.h"
 #include "xplane/XPlaneApiImpl.h"
@@ -52,6 +53,7 @@ std::unique_ptr<x52::engine::MfdPresenter> gPresenter;
 std::unique_ptr<x52::engine::LedController> gLedController;
 std::unique_ptr<x52::catalog::SimulatorCatalog> gCatalog;
 std::unique_ptr<x52::catalog::WebApiCommandFetcher> gCommandFetcher;
+std::unique_ptr<x52::ipc::DbusMessageListener> gDbusListener;
 std::unique_ptr<x52::ui::BrowserBridge> gBridge;
 std::unique_ptr<x52::ui::BrowserWindow> gBrowserWindow;
 
@@ -266,6 +268,13 @@ float FlightLoopCallback(float inElapsedSinceLastCall,
     const auto events = gDevice->DrainEvents();
     bool needMfdRefresh = justConnected;
 
+    if (gDbusListener) {
+        const auto externalMessages = gDbusListener->DrainMessages();
+        if (connected && !uiVisible && !externalMessages.empty()) {
+            gPresenter->ShowAction(externalMessages.back());
+        }
+    }
+
     const bool mouseEmulationEnabled = gMouseController && gMouseController->IsEnabled();
     const bool scrollClickRightClick =
         gMouseController && gMouseController->IsScrollClickRightClickEnabled();
@@ -359,6 +368,7 @@ PLUGIN_API int XPluginStart(char* outName, char* outSig, char* outDesc) {
     gLedController = std::make_unique<x52::engine::LedController>(*gDevice, *gXPlane);
     gCatalog = std::make_unique<x52::catalog::SimulatorCatalog>();
     gCommandFetcher = std::make_unique<x52::catalog::WebApiCommandFetcher>();
+    gDbusListener = std::make_unique<x52::ipc::DbusMessageListener>();
 
     gGlobalSettings = gRepository->LoadGlobalSettings();
     gEngine->SetGlobalSettings(gGlobalSettings);
@@ -412,6 +422,10 @@ PLUGIN_API void XPluginStop(void) {
         gCommandFetcher->Stop();
         gCommandFetcher.reset();
     }
+    if (gDbusListener) {
+        gDbusListener->Stop();
+        gDbusListener.reset();
+    }
     gMouseController.reset();
     gVirtualMouse.reset();
     gDevice.reset();
@@ -436,6 +450,9 @@ PLUGIN_API int XPluginEnable(void) {
         gCommandFetcher->Start();
         gCommandFetcher->RequestRefresh();
     }
+    if (gDbusListener) {
+        gDbusListener->Start();
+    }
     if (gDetector) {
         gDetector->Reset();
         PollAircraftIfNeeded(0, true);
@@ -452,6 +469,9 @@ PLUGIN_API void XPluginDisable(void) {
     }
     if (gCommandFetcher) {
         gCommandFetcher->Stop();
+    }
+    if (gDbusListener) {
+        gDbusListener->Stop();
     }
     if (gEngine) {
         gEngine->ReleaseAllHeldCommands();

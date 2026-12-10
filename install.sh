@@ -144,7 +144,7 @@ if command -v ldd >/dev/null 2>&1; then
     if [[ -n "$missing_deps" ]]; then
         echo "Error: Missing shared library dependencies for x52-plugin.xpl:" >&2
         echo "$missing_deps" >&2
-        echo "Install missing packages (e.g. libusb-1.0-0, libudev1) and try again." >&2
+        echo "Install missing packages (e.g. libusb-1.0-0, libudev1, libdbus-1-3) and try again." >&2
         exit 1
     fi
 fi

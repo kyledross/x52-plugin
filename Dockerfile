@@ -25,6 +25,7 @@ RUN for i in 1 2 3; do \
         git \
         libudev-dev \
         libusb-1.0-0-dev \
+        libdbus-1-dev \
         lld \
         make \
         ninja-build \
